@@ -23,11 +23,11 @@ Mr. Meeseks produces synthetic Hindi speech by voice cloning to train a Hindi ->
 
 ## Repository Layout
 
-The repository root strictly contains two directories (`meeseks/` and `tests/`) and config/lock files:
+The repository root strictly contains two directories (`src/` and `tests/`) and config/lock files:
 
 ```text
 Mr-Meeseks/
-├── meeseks/
+├── src/
 │   ├── cli.py            # `uv run meeseks <command>`; thin CLI dispatcher
 │   ├── config.py         # Loads config.yaml into typed Config dataclass
 │   ├── registry.py       # Name -> class lookup for text sources, TTS, ASR
@@ -110,9 +110,9 @@ Mr-Meeseks/
 ## Text Generation Slot
 
 The pipeline decouples sentence generation from synthesis:
-- `meeseks/text/sources/base.py` defines `TextSource` yielding `Sentence(id, text, keys, category, corpus)`.
-- `meeseks/text/sources/file.py` implements file reading for `.txt`, `.csv`, and `.jsonl`.
-- Adding a future LLM generator (e.g. Gemma 4 31B, Sarvam-30B) requires creating one file in `meeseks/text/sources/` and registering it in `registry.py`, with no changes to the pipeline engine.
+- `src/text/sources/base.py` defines `TextSource` yielding `Sentence(id, text, keys, category, corpus)`.
+- `src/text/sources/file.py` implements file reading for `.txt`, `.csv`, and `.jsonl`.
+- Adding a future LLM generator (e.g. Gemma 4 31B, Sarvam-30B) requires creating one file in `src/text/sources/` and registering it in `registry.py`, with no changes to the pipeline engine.
 
 ---
 
