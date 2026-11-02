@@ -13,8 +13,9 @@ class OmniVoiceSynth:
 
     name = "omnivoice"
 
-    def __init__(self, model_name: str = "k2-fsa/OmniVoice", device: str | None = None):
-        self.model_name = model_name
+    def __init__(self, model_name: str = "k2-fsa/OmniVoice", device: str | None = None, model_id: str | None = None):
+        self.model_name = model_id or model_name
+        self.model_id = self.model_name
         self.device = device
         self._model = None
 

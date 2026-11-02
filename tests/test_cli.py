@@ -1,10 +1,9 @@
 import numpy as np
 import pytest
 import soundfile as sf
-
 from meeseks.cli import main
-from meeseks.io.manifest import write_jsonl
-from meeseks.voices.reference import save_bank
+from meeseks.schema import write_jsonl
+from meeseks.voices import save_bank
 
 
 def test_cli_doctor(capsys):

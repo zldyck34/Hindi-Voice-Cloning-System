@@ -4,7 +4,7 @@ from __future__ import annotations
 import importlib.metadata as md
 import numpy as np
 
-from ..audio.convert import resample
+from ..audio import resample
 
 
 class WhisperASR:
@@ -17,8 +17,10 @@ class WhisperASR:
         model_name: str = "openai/whisper-large-v3",
         language: str = "hindi",
         device: str | None = None,
+        model_id: str | None = None,
     ):
-        self.model_name = model_name
+        self.model_name = model_id or model_name
+        self.model_id = self.model_name
         self.language = language
         self.device = device
         self._pipe = None

@@ -8,7 +8,7 @@ import soundfile as sf
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from meeseks.config import Config
-from meeseks.voices.reference import Reference
+from meeseks.voices import Reference
 
 
 class FakeSynth:
