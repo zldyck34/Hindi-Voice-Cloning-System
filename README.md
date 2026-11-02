@@ -47,6 +47,35 @@ Raw Sentences (JSONL / CSV / Stub / LLM Provider)
 
 ---
 
+## Repository Layout
+
+```text
+Mr-Meeseks/
+├── config.yaml          # Consolidated pipeline configuration
+├── player.html          # Interactive audio studio & inspector
+├── pyproject.toml       # Modern uv-managed packaging
+├── README.md            # Engine documentation & CLI guide
+├── data/                # Reference CSVs & example sentences
+├── docs/                # Governance, bake-off guide, & cards
+├── models/              # Local model weights directory
+├── outputs/             # Generated synthetic audio & manifests
+├── scripts/             # Audit & calibration utilities
+├── src/meeseks/         # Core data engine (only 2 subfolders)
+│   ├── asr/             # Whisper large-v3 ASR engine
+│   ├── tts/             # OmniVoice voice-cloning synthesizer
+│   ├── audio.py         # 24 kHz conversion, tail trim, pace check, & composition
+│   ├── cli.py           # Unified CLI dispatcher
+│   ├── config.py        # Config schema and YAML/JSON loader
+│   ├── pipeline.py      # End-to-end synthesizer & orchestrator
+│   ├── quality.py       # Keep gate rule, CER/WER, & QA statistical bounds
+│   ├── schema.py        # Pydantic v2 schemas for PS 5.2 compliance
+│   ├── text.py          # Devanagari normalizer & TextGenerator providers
+│   └── voices.py        # 100-speaker Lahaja bank builder & assignment
+└── tests/               # Consolidated unit test suite (30 passing tests)
+```
+
+---
+
 ## Features
 
 - **Consolidated Configuration:** Single readable [`config.yaml`](config.yaml) controlling all model parameters, quality thresholds, and audio specs.
