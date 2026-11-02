@@ -6,6 +6,44 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 
+def _flatten_config_dict(raw: dict) -> dict:
+    """Flatten nested YAML sections (tts, asr, quality, etc.) into Config fields."""
+    key_mapping = {
+        ("tts", "model"): "tts_model",
+        ("tts", "device"): "device",
+        ("asr", "model"): "asr_model",
+        ("asr", "language"): "asr_language",
+        ("asr", "device"): "asr_device",
+        ("quality", "cer_limit"): "cer_limit",
+        ("quality", "cer_limit_no_keys"): "cer_limit_no_keys",
+        ("quality", "fuzzy"): "fuzzy",
+        ("quality", "tail_trim_db"): "tail_trim_db",
+        ("quality", "tail_margin_ms"): "tail_margin_ms",
+        ("quality", "min_rate_ratio"): "min_rate_ratio",
+        ("quality", "max_rate_ratio"): "max_rate_ratio",
+        ("quality", "check_speaking_rate"): "check_speaking_rate",
+        ("composition", "silence_ms"): "compose_silence_ms",
+        ("composition", "min_sec"): "compose_min_sec",
+        ("composition", "max_sec"): "compose_max_sec",
+        ("reference", "target_sec"): "ref_target_sec",
+        ("reference", "hard_sec"): "ref_hard_sec",
+        ("execution", "max_attempts"): "max_attempts",
+        ("execution", "seed_base"): "seed_base",
+        ("execution", "save_rejected"): "save_rejected",
+        ("execution", "max_hours"): "max_hours",
+        ("execution", "corpus_name"): "corpus_name",
+    }
+    flat = {}
+    for k, v in raw.items():
+        if isinstance(v, dict):
+            for sub_k, sub_v in v.items():
+                target = key_mapping.get((k, sub_k), sub_k)
+                flat[target] = sub_v
+        else:
+            flat[k] = v
+    return flat
+
+
 @dataclass
 class Config:
     """Pipeline configuration parameters with defaults calibrated for OmniVoice & Whisper."""
@@ -38,14 +76,26 @@ class Config:
 
     @classmethod
     def load(cls, path: str | Path | None = None, **overrides) -> Config:
-        """Load configuration from a JSON file and apply keyword overrides."""
+        """Load configuration from a YAML or JSON file and apply keyword overrides."""
         data = {}
         if path:
             p = Path(path)
-            if p.exists():
-                data = json.loads(p.read_text(encoding="utf-8"))
-            else:
+            if not p.exists():
                 raise FileNotFoundError(f"Config file not found: {path}")
+            if p.suffix.lower() in (".yaml", ".yml"):
+                try:
+                    import yaml
+                    raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+                except ImportError:
+                    raise ImportError("pyyaml is required to load YAML config files (run `pip install pyyaml`)")
+                data = _flatten_config_dict(raw)
+            else:
+                data = json.loads(p.read_text(encoding="utf-8"))
+        else:
+            # Auto-discover config.yaml or config/default.json if present
+            for candidate in (Path("config.yaml"), Path("config/default.json")):
+                if candidate.exists():
+                    return cls.load(candidate, **overrides)
 
         # Filter out None overrides
         active_overrides = {k: v for k, v in overrides.items() if v is not None}

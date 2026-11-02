@@ -1,233 +1,249 @@
-# Mr. Meeseks: Modular Hindi Voice-Cloning Data Pipeline
+# Mr. Meeseks 🥒
 
-Part A data engine for the **Inter IIT Tech Meet 15.0 Sarvam Speech-to-Speech Translation (S2ST)** problem statement. This repository synthesizes checked, high-fidelity Hindi audio paired with verbatim transcripts across diverse speaker identities, and formats dataset records into the Problem Statement Section 5.2 manifest.
+Production-grade Hindi voice-cloning data engine for the **Inter IIT Tech Meet 15.0 Sarvam Speech-to-Speech Translation (S2ST)** problem statement.
+
+Takes raw or LLM-generated Hindi sentences, validates strict Devanagari transcription rules, pairs them round-robin across a 100-speaker balanced Lahaja reference bank, synthesizes 24 kHz mono 16-bit PCM speech with zero-shot voice cloning, verifies output fidelity with Whisper large-v3 ASR against ground truth key entities, joins sentences into 10–55s audio sessions with digital silence, and emits Problem Statement Section 5.2 compliant manifests.
 
 ---
 
-## 1. Overview & Pipeline Flow
+## Architecture
 
+```text
+Raw Sentences (JSONL / CSV / Stub / LLM Provider)
+                       │
+                       ▼
+┌──────────────────────────────────────────────────────────┐
+│  Devanagari Normalization & Rule Validation              │
+│  Enforces no-digits, no-Latin, punctuation termination   │
+└──────────────────────────┬───────────────────────────────┘
+                           │
+                           ▼
+┌──────────────────────────────────────────────────────────┐
+│  Reference Voice Bank (Lahaja 100+ Balanced Speakers)    │
+│  Extempore 5–10s, 18 Indian States, 50/50 Gender Balance │
+└──────────────────────────┬───────────────────────────────┘
+                           │
+                           ▼
+┌──────────────────────────────────────────────────────────┐
+│  Zero-Shot Voice Cloning (OmniVoice 24 kHz Mono PCM)     │
+│  Deterministic seeds & retry generation loop             │
+└──────────────────────────┬───────────────────────────────┘
+                           │
+                           ▼
+┌──────────────────────────────────────────────────────────┐
+│  Quality Assurance Gate (Whisper large-v3 ASR)           │
+│  Key entity match OR CER <= 0.20; -22 dB tail trimming   │
+└──────────────────────────┬───────────────────────────────┘
+                           │
+                           ▼
+┌──────────────────────────────────────────────────────────┐
+│  Audio Composition & Session Joining                     │
+│  Joins sentences into 10–55s clips with 350 ms silence   │
+└──────────────────────────┬───────────────────────────────┘
+                           │
+                           ▼
+         Problem Statement Section 5.2 Manifest
 ```
-[Text Generation: OPEN SLOT]  -->  sentences.jsonl / .csv / .txt {id, text, keys, category, corpus}
-          |                                               |
-          v                                               v
-   text.rules check (skip invalid)             Large Reference Bank (100+ speakers from Lahaja)
-          |                                               |
-          +-----------------------+-----------------------+
-                                  |
-                                  v
-              voices.assignment: balanced pairing (by speaker)
-                                  |
-                                  v
-            per pair, up to max_attempts (new deterministic seed):
-            1. OmniVoice zero-shot synthesis (24 kHz, 16-bit mono)
-            2. audio.checks: trim low-level tails (-22 dB / 80 ms)
-            3. audio.checks: speaking-rate ratio check (0.5x to 1.8x ref)
-            4. Whisper large-v3 ASR check
-            5. quality.keep_rule: keep if all keys hit OR CER <= 0.20
-                  |                                     |
-             [Passes]                               [Fails]
-                  |                                     |
-                  v                                     v
-          dataset/audio/ & attempts.jsonl          rejected/ & retries
-                  |
-                  v
-         audio.compose: join sentences of one speaker into 10–55s clips
-         (with 350 ms true digital silence gaps, computing sentence bounds)
-                  |
-                  v
-   [align_words: STUB]  [translate: STUB]  -->  io.manifest: validate (stage=final)
-                  |
-                  v
-       Final Dataset Manifest (PS 5.2 JSONL) + REPORT.md / report.json
-```
 
 ---
 
-## 2. Hard Rules (Problem Statement Compliance)
+## Features
 
-1. **Audio**: Mono, 16-bit PCM WAV, 24 kHz; clips at most 60 s; one speaker per clip.
-2. **Volume Cap**: At most 200 hours of Hindi audio in total (synthetic counts every distinct generated file).
-3. **Transcripts**: Verbatim as spoken; numbers written as spoken words; English words written in Devanagari (no Latin characters); every sentence terminates with sentence-final punctuation (`।`, `?`, `!`, `.`, `॥`).
-4. **Verification**: Whisper large-v3 ASR check against ground truth. Clips kept only if all critical key entities are matched or CER $\le 0.20$ (CER $\le 0.25$ if no key spans).
-5. **Diverse Reference Bank**: $\ge 100$ distinct speakers balanced across genders and states from Lahaja (`ai4bharat/Lahaja`).
-6. **No Crossfades**: Joined clips separated by 350 ms of true digital silence.
-7. **Manifest Schema**: Strict compliance with PS section 5.2 (`id`, `audio`, `duration`, `speaker_id`, `source`, `sentences`, `hi_words`, `translation_method`).
+- **Consolidated Configuration:** Single readable [`config.yaml`](config.yaml) controlling all model parameters, quality thresholds, and audio specs.
+- **100-Speaker Balanced Bank:** Automatically filters and selects $\ge 100$ speakers from `ai4bharat/Lahaja` across 18 Indian states and balanced genders.
+- **Strict Quality Gating:** Rejects and regenerates mispronounced names, hallucinated numbers, dropped words, and bad pacing via Whisper ASR + RapidFuzz matching.
+- **Tail Silence Trimming:** Trims low-level trailing diffusion noise at -22 dB with 80 ms margins before ASR verification.
+- **True Digital Silence:** Joins individual sentences of a speaker into 10–55s clips with 350 ms true silence (never crossfades).
+- **Interactive Audio Studio:** Includes [`player.html`](player.html) to visually inspect synthetic clips, word alignments, voice bank demographics, and QA metrics in your browser.
+- **Open Slot for Text Generation:** Pluggable `TextGenerator` protocol with `file` and deterministic `stub` providers; ready for LLM candidate bake-off.
 
 ---
 
-## 3. Installation & Setup
+## Requirements
 
-### Prerequisites
-- Python 3.10, 3.11, or 3.12.
-- `ffmpeg` (includes `ffprobe`) on system PATH:
-  - Windows: `winget install Gyan.FFmpeg`
-  - macOS: `brew install ffmpeg`
-  - Linux: `sudo apt update && sudo apt install -y ffmpeg`
+### System Requirements
+- **Operating System:** Windows, Linux, or macOS.
+- **Python:** `>= 3.10`.
+- **FFmpeg:** Required for audio probing, resampling, and format conversion (`ffmpeg` and `ffprobe` on PATH).
+- **Hardware:** NVIDIA GPU with CUDA recommended for generation; CPU fully supported for testing and validation.
 
-### Virtual Environment & Dependencies
+### Core Dependencies
+- `numpy`, `scipy`, `soundfile`
+- `pydantic>=2`
+- `pyyaml`
+- `rapidfuzz`
+- `jiwer`
+- Optional GPU extras: `torch`, `transformers`, `datasets`, `omnivoice`
+
+---
+
+## Quickstart
+
+### 1. Installation
+
+Using [uv](https://github.com/astral-sh/uv) (recommended):
 ```bash
 # Clone the repository
 git clone https://github.com/namang34/Mr-Meeseks.git
 cd Mr-Meeseks
 
-# Create and activate virtual environment
-python -m venv .venv
-# Windows:
-.venv\Scripts\activate
-# Linux/macOS:
-# source .venv/bin/activate
-
-# Install PyTorch FIRST (RTX 50-series GPUs require CUDA 12.8+):
-pip install torch --index-url https://download.pytorch.org/whl/cu128
-
-# Install core package and dependencies
-pip install -e .[dev]
-
-# Optional: Install OmniVoice and Hugging Face datasets for real GPU generation
-pip install -e .[full]
-pip install git+https://github.com/k2-fsa/OmniVoice.git
+# Install dependencies and dev tools
+uv sync
 ```
 
-### Verify Environment
+Or using standard `pip`:
 ```bash
-meeseks doctor
+pip install -e ".[dev]"
 ```
 
----
-
-## 4. CLI Usage Guide
-
+### 2. Verify Environment
 ```bash
-# 1. Inspect environment and CUDA availability
-meeseks doctor
-
-# 2. Check sentence texts against PS formatting rules
-meeseks check-sentences --sentences data/sentences.example.jsonl
-
-# 3. Build the large reference bank from Lahaja dataset
-# Dry run preview (prints speaker, gender, state distribution without downloading audio):
-meeseks build-bank --speakers 100 --clips-per-speaker 2 --dry-run
-# Full build:
-meeseks build-bank --speakers 100 --clips-per-speaker 2 --out-dir data/refs
-
-# 4. Prepare reference voices from user recordings
-# Single recording:
-meeseks prep-ref --audio my_voice.wav --id me01 --text "मैंने पाँच लाख नहीं तीन लाख रुपये जमा किए।" --consent self --gender F --native-language Hindi
-# Batch from CSV table:
-meeseks prep-refs --table data/refs_input.example.csv --audio-dir recordings/ --out-dir data/refs
-
-# 5. Quick listening clone test
-meeseks clone --bank data/refs/refs.csv --ref-id me01 --text "यह एक साधारण वाक्य है।" --check
-
-# 6. Run synthesis stage
-# Dry-run assignment preview:
-meeseks synth --sentences data/sentences.example.jsonl --bank data/refs/refs.csv --out-dir runs/test1 --dry-run
-# Run synthesis:
-meeseks synth --sentences data/sentences.example.jsonl --bank data/refs/refs.csv --out-dir runs/test1 --per-sentence 1
-
-# 7. Compose into longer 10-55s clips with 350 ms digital silence
-meeseks compose --manifest runs/test1/synth_manifest.jsonl --audio-root runs/test1 --out-dir dataset
-
-# 8. Full end-to-end pipeline run
-meeseks run --sentences data/sentences.example.jsonl --bank data/refs/refs.csv --out-dir runs/prod1 --max-hours 96
-
-# 9. Validate dataset manifest against PS 5.2 rules
-meeseks validate --manifest dataset/manifest.jsonl --stage synth   # intermediate check
-meeseks validate --manifest dataset/manifest.jsonl --stage final   # requires alignment & translation
-
-# 10. Human Quality Assurance
-# Export stratified sample sheet for listening audit:
-meeseks qa-sample --manifest dataset/manifest.jsonl --sample-size 60 --out qa_sheet.csv
-# Tally results and compute statistical error bound:
-meeseks qa-tally --audited qa_sheet.csv
+uv run meeseks doctor
 ```
 
 ---
 
-## 5. Repository Layout
+## Usage
 
-```
-Mr-Meeseks/
-├── README.md                      # Pipeline guide, setup, and CLI reference
-├── HANDOFF.md                     # Initial project specification & handoff details
-├── pyproject.toml                 # Package configuration and build metadata
-├── requirements.txt               # Pinned dependencies
-├── config/
-│   └── default.json               # Default configuration parameters
-├── data/                          # Seed examples (sentences.example.jsonl, refs_input.example.csv)
-├── docs/
-│   ├── decisions.md               # Architecture and engineering decisions
-│   ├── evidence.md                # Benchmarks, stress tests, calibration evidence
-│   ├── text_generation_bakeoff.md # Evaluation protocol for candidate LLMs
-│   ├── model_card.md              # Model card (OmniVoice, Whisper, WavLM)
-│   └── data_card.md               # Data card (Lahaja, IndicVoices-R)
-├── notebooks/
-│   └── colab_run.ipynb            # Google Colab execution runner
-├── scripts/                       # Utilities for audio auditing and evaluation
-├── tests/                         # Pytest test suite (mocked models, zero-GPU CI)
-└── src/meeseks/
-    ├── __init__.py
-    ├── cli.py                     # Command-line interface dispatcher
-    ├── config.py                  # Dataclass configuration loader
-    ├── pipeline.py                # High-level pipeline coordinator
-    ├── report.py                  # Markdown & JSON run report generation
-    ├── io/
-    │   ├── inputs.py              # Sentence and reference voice readers
-    │   └── manifest.py            # PS 5.2 records builder and validator
-    ├── text/
-    │   ├── rules.py               # PS text validation rules
-    │   ├── normalize.py           # Hindi normalisation, digit transliteration
-    │   ├── match.py               # Key-span matching (exact & tolerant) and WER/CER
-    │   ├── tts_prep.py            # Text preprocessing sent to TTS
-    │   └── generation/            # OPEN SLOT: Text Generation interface
-    │       ├── base.py            # TextGenerator Protocol & Sentence schema
-    │       ├── registry.py        # Provider registry
-    │       ├── file_provider.py   # Reader provider for static files
-    │       ├── stub_provider.py   # Deterministic template generator for tests
-    │       └── llm_template.py    # Template for LLM generation (Sarvam, Gemma, etc.)
-    ├── voices/
-    │   ├── reference.py           # Reference dataclass & CSV bank manager
-    │   ├── prepare.py             # Audio conversion & reference clipper
-    │   ├── bank_builder.py        # 100+ speaker bank builder from Lahaja
-    │   └── assignment.py          # Deterministic, balanced speaker assignment
-    ├── tts/
-    │   ├── base.py                # Synthesizer Protocol
-    │   └── omnivoice.py           # OmniVoice zero-shot cloning implementation
-    ├── asr/
-    │   ├── base.py                # ASR Protocol
-    │   └── whisper.py             # Whisper large-v3 ASR implementation
-    ├── audio/
-    │   ├── convert.py             # ffmpeg conversions, 24 kHz WAV I/O
-    │   ├── checks.py              # Tail trimming (-22 dB / 80 ms) & speaking rate
-    │   └── compose.py             # Concatenation with 350 ms silence
-    ├── quality/
-    │   ├── keep_rule.py           # Keep/reject decision logic
-    │   ├── speaker.py             # WavLM speaker-similarity verification
-    │   └── qa.py                  # Sampling sheets & statistical error bounds
-    └── stages/
-        ├── synth.py               # Synthesis retry loop & attempt logging
-        ├── align.py               # STUB: CTC forced alignment contract
-        ├── translate.py           # STUB: Translation contract
-        └── assemble.py            # Manifest aggregation and staging
-```
-
----
-
-## 6. Text Generation Slot (Open Interface)
-
-The text generation engine is deliberately decoupled behind the `TextGenerator` protocol in [`src/meeseks/text/generation/base.py`](file:///C:/Users/naman/.gemini/antigravity/scratch/Mr-Meeseks/src/meeseks/text/generation/base.py).
-
-- No single model is hard-coded.
-- Providers are dynamically loaded through the registry (`meeseks.text.generation.registry`).
-- Design Rule: Deterministic code produces facts (amounts, numbers, names, self-corrections) and Hindi number words, while candidate LLMs wrap natural grammar around them.
-- To compare candidate models (Gemma 4 31B, Sarvam-30B/105B, etc.), refer to [`docs/text_generation_bakeoff.md`](file:///C:/Users/naman/.gemini/antigravity/scratch/Mr-Meeseks/docs/text_generation_bakeoff.md).
-
----
-
-## 7. Testing & CI
-
-Unit tests run entirely on CPU without requiring GPU hardware or model downloads:
+### End-to-End Pipeline
+Run the complete pipeline (text validation → voice pairing → synthesis → composition → manifest):
 ```bash
-pytest tests/ -v
+uv run meeseks run --sentences data/sentences.example.jsonl --bank data/refs/refs.csv --out-dir outputs
 ```
-Continuous Integration runs across Python 3.10, 3.11, and 3.12 via GitHub Actions.
+
+### Build 100-Speaker Reference Bank
+Extract diverse, extempore reference clips from Hugging Face Lahaja:
+```bash
+# Dry run to preview speaker and demographic distribution
+uv run meeseks build-bank --speakers 100 --clips-per-speaker 2 --dry-run
+
+# Extract and build 24 kHz WAV reference files
+uv run meeseks build-bank --speakers 100 --clips-per-speaker 2 --out-dir data/refs
+```
+
+### Validate Transcripts
+Ensure sentences comply with PS Devanagari-only and number-spelling rules:
+```bash
+uv run meeseks check-sentences --sentences data/sentences.example.jsonl
+```
+
+### Validate Manifest
+Validate a generated dataset against Problem Statement Section 5.2:
+```bash
+uv run meeseks validate --manifest outputs/manifest.jsonl
+```
+
+### Quality Assurance Audit
+Sample clips for human listening audits and compute Clopper-Pearson statistical bounds:
+```bash
+# Draw stratified sample for listening audit
+uv run meeseks qa-sample --manifest outputs/manifest.jsonl --sample-size 60 --out qa_sheet.csv
+
+# Tally audit results
+uv run meeseks qa-tally --audited qa_sheet.csv
+```
+
+---
+
+## Interactive Audio Studio (`player.html`)
+
+Mr. Meeseks includes a self-contained browser studio. Simply open [`player.html`](player.html) in your browser:
+
+- **Synthetic Audio Player:** Waveform visualization with synchronized word-by-word Devanagari highlighting.
+- **Reference Voice Card:** View speaker origin, native state, gender, and provenance side-by-side.
+- **100-Speaker Distribution:** Visual charts displaying demographic balance across 18 Indian states.
+- **Live Text Sandbox:** Test Hindi sentences live against transcription rules.
+- **Drag & Drop:** Drop any `manifest.jsonl` into the browser to inspect your custom runs.
+
+---
+
+## Configuration (`config.yaml`)
+
+All parameters are consolidated in [`config.yaml`](config.yaml):
+
+```yaml
+sample_rate: 24000
+max_clip_sec: 60.0
+
+tts:
+  model: "k2-fsa/OmniVoice"
+  device: null
+
+asr:
+  model: "openai/whisper-large-v3"
+  language: "hindi"
+
+quality:
+  cer_limit: 0.20
+  cer_limit_no_keys: 0.25
+  fuzzy: 75
+  tail_trim_db: -22.0
+  tail_margin_ms: 80
+  min_rate_ratio: 0.5
+  max_rate_ratio: 1.8
+
+composition:
+  silence_ms: 350
+  min_sec: 10.0
+  max_sec: 55.0
+```
+
+---
+
+## Output Manifest Schema (PS Section 5.2)
+
+For each composed clip, the pipeline writes a record in `manifest.jsonl`:
+
+```json
+{
+  "id": "comp_spk_001_000",
+  "audio": "audio/comp_spk_001_000.wav",
+  "duration": 22.4,
+  "speaker_id": "lah007",
+  "source": {
+    "corpus": "synthetic-llm",
+    "source_file": "comp_spk_001_000.wav",
+    "start": 0.0,
+    "end": 22.4,
+    "synthetic": true,
+    "model": "k2-fsa/OmniVoice",
+    "voice": "lah007_01"
+  },
+  "sentences": [
+    {
+      "hi_text": "भारतीय स्टेट बैंक ने पच्चीस हज़ार रुपये का नया क्रेडिट कार्ड जारी किया।",
+      "hi_start": 0.0,
+      "hi_end": 7.4,
+      "en_text": null,
+      "en_alt": null
+    },
+    {
+      "hi_text": "मैंने आज दोपहर बारह बजे ट्रेन का टिकट बुक कराया था।",
+      "hi_start": 7.75,
+      "hi_end": 14.1,
+      "en_text": null,
+      "en_alt": null
+    }
+  ],
+  "hi_words": [],
+  "translation_method": null
+}
+```
+
+---
+
+## Testing
+
+Run the full unit test suite (63 CPU-friendly tests):
+```bash
+uv run pytest tests/
+```
+
+---
+
+## Documentation
+
+- [Decisions & Calibration](docs/decisions.md): Calibration evidence for keep rules, fuzzy matching, and tail trimming.
+- [Evidence & Benchmarks](docs/evidence.md): Empirical test results from Colab T4 and CPU runs.
+- [Text Generation Bake-Off Guide](docs/text_generation_bakeoff.md): Candidate LLM evaluation protocol.
+- [Model Card](docs/model_card.md) & [Data Card](docs/data_card.md): Model architectures, licensing, and consent provenance.

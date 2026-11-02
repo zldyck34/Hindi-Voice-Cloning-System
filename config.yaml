@@ -1,0 +1,46 @@
+# Mr. Meeseks 🥒 - Hindi Voice-Cloning Pipeline Configuration
+# Inter IIT Tech Meet 15.0 Sarvam Speech-to-Speech Translation
+
+# Core audio specifications (PS requirement: mono 16-bit 24 kHz WAV <= 60s)
+sample_rate: 24000
+max_clip_sec: 60.0
+
+# Model selections & hardware routing
+tts:
+  model: "k2-fsa/OmniVoice"
+  device: null                  # null = auto-detect CUDA, else "cuda:0" or "cpu"
+
+asr:
+  model: "openai/whisper-large-v3"
+  language: "hindi"
+  device: null                  # null = auto-detect CUDA, else "cpu"
+
+# Quality filtering & verification gates
+quality:
+  cer_limit: 0.20               # Keep if all keys hit OR CER <= 0.20
+  cer_limit_no_keys: 0.25       # Fallback CER threshold for sentences without keys
+  fuzzy: 75                     # RapidFuzz similarity threshold for names/brands
+  tail_trim_db: -22.0           # Relative dB threshold for end-of-speech trimming
+  tail_margin_ms: 80            # Safety margin (ms) after detected speech
+  min_rate_ratio: 0.5           # Min speaking rate ratio vs reference
+  max_rate_ratio: 1.8           # Max speaking rate ratio vs reference
+  check_speaking_rate: false    # Off by default for unit tests, enabled in production
+
+# Audio clip composition (joins single sentences into natural 10-55s sessions)
+composition:
+  silence_ms: 350               # True digital silence gap between sentences (no crossfade)
+  min_sec: 10.0
+  max_sec: 55.0
+
+# Reference voice bank constraints (Lahaja 100+ speaker bank)
+reference:
+  target_sec: [4.0, 8.0]        # Target duration range for reference clips
+  hard_sec: [3.0, 10.0]         # Hard limits supported by OmniVoice
+
+# Synthesis execution
+execution:
+  max_attempts: 4               # Seed retries on failed QA check
+  seed_base: 0
+  save_rejected: true
+  max_hours: 96.0               # Production hour cap (headroom for 100h with silence)
+  corpus_name: "synthetic-llm"

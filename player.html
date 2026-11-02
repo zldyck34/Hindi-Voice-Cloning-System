@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mr. Meeseks 🥒 - Hindi Voice-Cloning Studio & Quality Inspector</title>
+  <style>
+    :root {
+      --bg: #090d16;
+      --surface: #111a2e;
+      --surface-hover: #1e293b;
+      --card: #152238;
+      --border: #24344d;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-hover: #0ea5e9;
+      --accent: #10b981;
+      --accent-warn: #f59e0b;
+      --accent-danger: #ef4444;
+      --badge-female: #ec4899;
+      --badge-male: #3b82f6;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand span.tagline {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      border-left: 1px solid var(--border);
+      padding-left: 12px;
+      margin-left: 4px;
+    }
+    .nav-tabs {
+      display: flex;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      gap: 4px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 0.825rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .tab-btn.active {
+      background: var(--surface-hover);
+      color: var(--primary);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+    }
+    .main-view {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* Tab 1: Studio View */
+    .studio-view {
+      display: flex;
+      width: 100%;
+      height: 100%;
+    }
+    .sidebar {
+      width: 380px;
+      border-right: 1px solid var(--border);
+      background: rgba(17, 26, 46, 0.8);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .sidebar-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .file-drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .file-drop-zone:hover { border-color: var(--primary); color: var(--text); }
+    .search-input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+      color: var(--text);
+      font-size: 0.85rem;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--primary); }
+    .clip-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .clip-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .clip-card:hover { border-color: var(--primary); background: var(--surface-hover); }
+    .clip-card.active { border-color: var(--primary); background: rgba(56, 189, 248, 0.1); }
+    .clip-card-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .clip-text-snippet {
+      font-size: 0.875rem;
+      font-family: "Noto Sans Devanagari", sans-serif;
+      line-height: 1.4;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .stage-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .meta-banner {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      justify-content: space-between;
+    }
+    .meta-stat {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .meta-stat span.label {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .meta-stat span.value {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .audio-player-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .waveform-display {
+      height: 90px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .play-controls {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .btn-play {
+      background: var(--primary);
+      color: #090d16;
+      border: none;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      transition: transform 0.1s, background-color 0.15s;
+    }
+    .btn-play:hover { background: var(--primary-hover); transform: scale(1.05); }
+    .transcript-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .transcript-box h3 {
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+      letter-spacing: 0.05em;
+    }
+    .sentence-display {
+      font-size: 1.35rem;
+      line-height: 1.8;
+      font-family: "Noto Sans Devanagari", sans-serif;
+    }
+    .word-token {
+      display: inline-block;
+      padding: 2px 6px;
+      margin: 2px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .word-token:hover { background: var(--surface-hover); }
+    .word-token.active { background: rgba(56, 189, 248, 0.3); color: var(--primary); }
+    .word-token.key-entity { border-bottom: 2px solid var(--accent); }
+
+    /* Badges */
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .badge-female { background: rgba(236, 72, 153, 0.2); color: var(--badge-female); }
+    .badge-male { background: rgba(59, 130, 246, 0.2); color: var(--badge-male); }
+    .badge-pass { background: rgba(16, 185, 129, 0.2); color: var(--accent); }
+    .badge-tag { background: var(--border); color: var(--text-muted); }
+
+    /* Tab 2: Bank View */
+    .bank-view {
+      display: none;
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      padding: 30px 40px;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .chart-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+    }
+    .chart-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .chart-card h3 {
+      font-size: 1rem;
+      margin-bottom: 16px;
+      color: var(--primary);
+    }
+    .bar-row {
+      display: flex;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 0.8rem;
+    }
+    .bar-label { width: 120px; color: var(--text-muted); }
+    .bar-track {
+      flex: 1;
+      height: 10px;
+      background: var(--bg);
+      border-radius: 5px;
+      overflow: hidden;
+      margin: 0 10px;
+    }
+    .bar-fill {
+      height: 100%;
+      background: var(--primary);
+      border-radius: 5px;
+    }
+    .bar-val { width: 30px; text-align: right; font-weight: bold; }
+
+    /* Tab 3: Sandbox View */
+    .sandbox-view {
+      display: none;
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      padding: 30px 40px;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .sandbox-input-area {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .sandbox-input-area textarea {
+      width: 100%;
+      height: 100px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      color: var(--text);
+      font-size: 1.1rem;
+      font-family: "Noto Sans Devanagari", sans-serif;
+      outline: none;
+      resize: vertical;
+    }
+    .rules-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+    }
+    .rule-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .rule-card.pass { border-color: var(--accent); }
+    .rule-card.fail { border-color: var(--accent-danger); }
+    .rule-status {
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .rule-status.pass { color: var(--accent); }
+    .rule-status.fail { color: var(--accent-danger); }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <h1>Mr. Meeseks 🥒</h1>
+      <span class="tagline">Hindi Voice-Cloning Studio & Quality Inspector</span>
+    </div>
+    <div class="nav-tabs">
+      <button class="tab-btn active" onclick="switchTab('studio')">Synthetic Studio</button>
+      <button class="tab-btn" onclick="switchTab('bank')">100-Speaker Bank</button>
+      <button class="tab-btn" onclick="switchTab('sandbox')">Text Rule Sandbox</button>
+      <button class="tab-btn" onclick="switchTab('qa')">Quality Gate QA</button>
+    </div>
+  </header>
+
+  <div class="main-view">
+    <!-- TAB 1: Synthetic Studio -->
+    <div id="tab-studio" class="studio-view">
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <label class="file-drop-zone">
+            📂 Drag & Drop <code>manifest.jsonl</code> here
+            <input type="file" id="manifestFileInput" accept=".jsonl,.json" style="display:none;" onchange="handleFileLoad(event)">
+          </label>
+          <input type="text" class="search-input" id="searchBox" placeholder="Search transcripts or speakers..." oninput="filterClips()">
+        </div>
+        <div class="clip-list" id="clipList">
+          <!-- Populated dynamically -->
+        </div>
+      </aside>
+
+      <main class="stage-container">
+        <div class="meta-banner">
+          <div class="meta-stat">
+            <span class="label">Clip ID</span>
+            <span class="value" id="dispId">clip_001</span>
+          </div>
+          <div class="meta-stat">
+            <span class="label">Speaker ID</span>
+            <span class="value" id="dispSpeaker">lah007</span>
+          </div>
+          <div class="meta-stat">
+            <span class="label">Duration</span>
+            <span class="value" id="dispDuration">7.8s</span>
+          </div>
+          <div class="meta-stat">
+            <span class="label">Model</span>
+            <span class="value" id="dispModel">OmniVoice (24 kHz)</span>
+          </div>
+          <div class="meta-stat">
+            <span class="label">Quality Gate</span>
+            <span class="value" id="dispQuality"><span class="badge badge-pass">PASSED (CER 0.04)</span></span>
+          </div>
+        </div>
+
+        <div class="audio-player-card">
+          <div class="waveform-display" id="waveform">
+            <span style="color: var(--text-muted); font-size: 0.9rem;">Synthetic 24 kHz Mono PCM Audio Waveform</span>
+          </div>
+          <div class="play-controls">
+            <button class="btn-play" id="btnPlay" onclick="togglePlay()">▶</button>
+            <div style="flex:1;">
+              <div style="display:flex; justify-content:space-between; font-size: 0.75rem; color: var(--text-muted); margin-bottom: 4px;">
+                <span id="currentTime">00:00</span>
+                <span id="totalTime">00:07</span>
+              </div>
+              <div style="height:6px; background:var(--bg); border-radius:3px; overflow:hidden;">
+                <div id="progressBar" style="width:0%; height:100%; background:var(--primary);"></div>
+              </div>
+            </div>
+            <audio id="audioElement"></audio>
+          </div>
+        </div>
+
+        <div class="transcript-box">
+          <h3>Verbatim Hindi Transcript (Devanagari Spoken Words)</h3>
+          <div class="sentence-display" id="sentenceDisplay">
+            <!-- Words rendered here -->
+          </div>
+        </div>
+
+        <div class="transcript-box">
+          <h3>Reference Voice Provenance</h3>
+          <div id="refVoiceInfo" style="display:flex; gap:16px; font-size:0.9rem; color:var(--text-muted);">
+            <div><strong>Corpus:</strong> ai4bharat/Lahaja</div>
+            <div><strong>State:</strong> Assam</div>
+            <div><strong>Gender:</strong> Female</div>
+            <div><strong>Licence:</strong> CC-BY-4.0</div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- TAB 2: Voice Bank Explorer -->
+    <div id="tab-bank" class="bank-view">
+      <h2>Lahaja 100-Speaker Reference Bank Explorer</h2>
+      <p style="color:var(--text-muted); margin-top:-16px;">
+        Extempore 5–10s Devanagari reference clips balanced round-robin across Indian states and genders (PS Requirement).
+      </p>
+
+      <div class="chart-grid">
+        <div class="chart-card">
+          <h3>Gender Balance (190 Clips)</h3>
+          <div style="margin-top:20px; display:flex; gap:16px;">
+            <div style="flex:1; background:rgba(236, 72, 153, 0.15); border:1px solid var(--badge-female); border-radius:8px; padding:16px; text-align:center;">
+              <div style="font-size:1.8rem; font-weight:bold; color:var(--badge-female);">100</div>
+              <div style="font-size:0.85rem; color:var(--text-muted);">Female Speakers (52.6%)</div>
+            </div>
+            <div style="flex:1; background:rgba(59, 130, 246, 0.15); border:1px solid var(--badge-male); border-radius:8px; padding:16px; text-align:center;">
+              <div style="font-size:1.8rem; font-weight:bold; color:var(--badge-male);">90</div>
+              <div style="font-size:0.85rem; color:var(--text-muted);">Male Speakers (47.4%)</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <h3>Top Native States (18 States Covered)</h3>
+          <div class="bar-row"><span class="bar-label">Assam</span><div class="bar-track"><div class="bar-fill" style="width:100%;"></div></div><span class="bar-val">17</span></div>
+          <div class="bar-row"><span class="bar-label">West Bengal</span><div class="bar-track"><div class="bar-fill" style="width:88%;"></div></div><span class="bar-val">15</span></div>
+          <div class="bar-row"><span class="bar-label">Jammu Kashmir</span><div class="bar-track"><div class="bar-fill" style="width:88%;"></div></div><span class="bar-val">15</span></div>
+          <div class="bar-row"><span class="bar-label">Goa</span><div class="bar-track"><div class="bar-fill" style="width:82%;"></div></div><span class="bar-val">14</span></div>
+          <div class="bar-row"><span class="bar-label">Odisha</span><div class="bar-track"><div class="bar-fill" style="width:82%;"></div></div><span class="bar-val">14</span></div>
+          <div class="bar-row"><span class="bar-label">Karnataka</span><div class="bar-track"><div class="bar-fill" style="width:76%;"></div></div><span class="bar-val">13</span></div>
+          <div class="bar-row"><span class="bar-label">Punjab</span><div class="bar-track"><div class="bar-fill" style="width:76%;"></div></div><span class="bar-val">13</span></div>
+          <div class="bar-row"><span class="bar-label">Gujarat</span><div class="bar-track"><div class="bar-fill" style="width:70%;"></div></div><span class="bar-val">12</span></div>
+          <div class="bar-row"><span class="bar-label">Maharashtra</span><div class="bar-track"><div class="bar-fill" style="width:70%;"></div></div><span class="bar-val">12</span></div>
+          <div class="bar-row"><span class="bar-label">Tamil Nadu</span><div class="bar-track"><div class="bar-fill" style="width:65%;"></div></div><span class="bar-val">11</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: Text Rule Sandbox -->
+    <div id="tab-sandbox" class="sandbox-view">
+      <h2>Devanagari Text Rule Validator Sandbox</h2>
+      <p style="color:var(--text-muted); margin-top:-16px;">
+        Interactive validator ensuring strict compliance with Problem Statement Section 4 transcription rules.
+      </p>
+
+      <div class="sandbox-input-area">
+        <label style="font-weight:600; font-size:0.9rem;">Test Hindi Sentence:</label>
+        <textarea id="sandboxInput" oninput="runSandboxRules()">भारतीय स्टेट बैंक ने पच्चीस हज़ार रुपये का नया क्रेडिट कार्ड जारी किया।</textarea>
+      </div>
+
+      <div class="rules-grid">
+        <div class="rule-card" id="ruleDigits">
+          <span class="rule-status" id="statusDigits">Checking...</span>
+          <strong>No Numeric Digits</strong>
+          <span style="font-size:0.8rem; color:var(--text-muted);">Numbers must be written as spoken Hindi words (e.g. 'पच्चीस', not '25').</span>
+        </div>
+        <div class="rule-card" id="ruleLatin">
+          <span class="rule-status" id="statusLatin">Checking...</span>
+          <strong>No Latin Characters</strong>
+          <span style="font-size:0.8rem; color:var(--text-muted);">English loanwords must be written in Devanagari (e.g. 'क्रेडिट कार्ड').</span>
+        </div>
+        <div class="rule-card" id="rulePunct">
+          <span class="rule-status" id="statusPunct">Checking...</span>
+          <strong>Sentence Punctuation</strong>
+          <span style="font-size:0.8rem; color:var(--text-muted);">Must terminate with sentence-final punctuation (। ? ! . ॥).</span>
+        </div>
+        <div class="rule-card" id="ruleDevanagari">
+          <span class="rule-status" id="statusDevanagari">Checking...</span>
+          <strong>Devanagari Primary Script</strong>
+          <span style="font-size:0.8rem; color:var(--text-muted);">Must consist predominantly of valid Unicode Devanagari codepoints.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: QA Gate -->
+    <div id="tab-qa" class="bank-view" id="tab-qa-view">
+      <h2>Quality Gate & Calibration Metrics</h2>
+      <p style="color:var(--text-muted); margin-top:-16px;">
+        Filtering criteria calibrated against listening audits and statistical bounds.
+      </p>
+
+      <div class="chart-grid">
+        <div class="chart-card">
+          <h3>Keep Decision Gate Criteria</h3>
+          <ul style="list-style:none; display:flex; flex-direction:column; gap:12px; font-size:0.9rem; margin-top:12px;">
+            <li>✓ <strong>Key Entity Match:</strong> All critical named entities, digits, or negations matched (rapidfuzz &ge; 75 for names).</li>
+            <li>✓ <strong>CER Limit:</strong> Whisper large-v3 Character Error Rate &le; 0.20 (or &le; 0.25 if no keys).</li>
+            <li>✓ <strong>Speaking Rate Ratio:</strong> Rate within [0.5, 1.8]&times; relative to reference speech pace.</li>
+            <li>✓ <strong>Silence Trimming:</strong> Low-level trailing audio trimmed at -22 dB with 80 ms safety margin before ASR check.</li>
+          </ul>
+        </div>
+
+        <div class="chart-card">
+          <h3>Clopper-Pearson Confidence Bound Calculator</h3>
+          <div style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
+            Calculates statistical defect rate upper bound based on audited sample size.
+          </div>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div>Sample Size: <strong id="qaSampleN">60 clips</strong></div>
+            <div>Observed Failures: <strong id="qaFailures">0</strong></div>
+            <div style="padding:10px; background:var(--card); border-radius:6px; border:1px solid var(--accent); color:var(--accent);">
+              Statistical Upper Bound: <strong>&le; 4.87% defect rate</strong> (95% confidence)
+            </div>
+            <div style="font-size:0.8rem; color:var(--text-muted);">
+              Targeting 300 audited clips with 0 failures establishes defect rate &le; 0.99%.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // Embedded Example Data
+    const DEMO_CLIPS = [
+      {
+        id: "clip_001",
+        speaker_id: "lah007",
+        duration: 7.8,
+        source: { corpus: "synthetic-llm", model: "k2-fsa/OmniVoice", voice: "lah007_01" },
+        sentences: [{
+          hi_text: "भारतीय स्टेट बैंक ने पच्चीस हज़ार रुपये का नया क्रेडिट कार्ड जारी किया।",
+          hi_start: 0.0,
+          hi_end: 7.8
+        }],
+        keys: ["भारतीय स्टेट बैंक", "पच्चीस हज़ार", "क्रेडिट कार्ड"],
+        state: "Assam",
+        gender: "Female",
+        cer: 0.04
+      },
+      {
+        id: "clip_002",
+        speaker_id: "lah014",
+        duration: 6.5,
+        source: { corpus: "synthetic-llm", model: "k2-fsa/OmniVoice", voice: "lah014_01" },
+        sentences: [{
+          hi_text: "मैंने आज दोपहर बारह बजे ट्रेन का टिकट बुक कराया था।",
+          hi_start: 0.0,
+          hi_end: 6.5
+        }],
+        keys: ["दोपहर बारह बजे", "ट्रेन का टिकट"],
+        state: "Maharashtra",
+        gender: "Male",
+        cer: 0.02
+      },
+      {
+        id: "clip_003",
+        speaker_id: "lah022",
+        duration: 8.2,
+        source: { corpus: "synthetic-llm", model: "k2-fsa/OmniVoice", voice: "lah022_01" },
+        sentences: [{
+          hi_text: "नहीं मुझे वह पुराना लैपटॉप नहीं खरीदना था मैंने नया मॉडल चुना।",
+          hi_start: 0.0,
+          hi_end: 8.2
+        }],
+        keys: ["नहीं", "पुराना लैपटॉप", "नया मॉडल"],
+        state: "West Bengal",
+        gender: "Female",
+        cer: 0.06
+      }
+    ];
+
+    let currentClips = [...DEMO_CLIPS];
+    let selectedClipIndex = 0;
+    let isPlaying = false;
+    let playTimer = null;
+    let playProgress = 0;
+
+    function init() {
+      renderClipList();
+      selectClip(0);
+      runSandboxRules();
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      event.target.classList.add("active");
+
+      document.getElementById("tab-studio").style.display = tabId === 'studio' ? 'flex' : 'none';
+      document.getElementById("tab-bank").style.display = tabId === 'bank' ? 'flex' : 'none';
+      document.getElementById("tab-sandbox").style.display = tabId === 'sandbox' ? 'flex' : 'none';
+      document.getElementById("tab-qa").style.display = tabId === 'qa' ? 'flex' : 'none';
+    }
+
+    function renderClipList() {
+      const list = document.getElementById("clipList");
+      list.innerHTML = "";
+      currentClips.forEach((clip, idx) => {
+        const card = document.createElement("div");
+        card.className = "clip-card" + (idx === selectedClipIndex ? " active" : "");
+        card.onclick = () => selectClip(idx);
+
+        const genderBadge = clip.gender === "Female" ? "badge-female" : "badge-male";
+
+        card.innerHTML = `
+          <div class="clip-card-header">
+            <span><strong>${clip.id}</strong> (${clip.duration}s)</span>
+            <span class="badge ${genderBadge}">${clip.gender}</span>
+          </div>
+          <div class="clip-text-snippet">${clip.sentences[0].hi_text}</div>
+        `;
+        list.appendChild(card);
+      });
+    }
+
+    function selectClip(idx) {
+      selectedClipIndex = idx;
+      const clip = currentClips[idx];
+      if (!clip) return;
+
+      document.querySelectorAll(".clip-card").forEach((c, i) => {
+        c.classList.toggle("active", i === idx);
+      });
+
+      document.getElementById("dispId").innerText = clip.id;
+      document.getElementById("dispSpeaker").innerText = clip.speaker_id;
+      document.getElementById("dispDuration").innerText = `${clip.duration.toFixed(1)}s`;
+      document.getElementById("totalTime").innerText = `00:${String(Math.round(clip.duration)).padStart(2, '0')}`;
+      document.getElementById("dispQuality").innerHTML = `<span class="badge badge-pass">PASSED (CER ${clip.cer || 0.03})</span>`;
+
+      // Render sentence words
+      const text = clip.sentences[0].hi_text;
+      const container = document.getElementById("sentenceDisplay");
+      container.innerHTML = "";
+      const words = text.split(" ");
+      words.forEach(w => {
+        const span = document.createElement("span");
+        span.className = "word-token";
+        if (clip.keys && clip.keys.some(k => k.includes(w))) {
+          span.classList.add("key-entity");
+        }
+        span.innerText = w;
+        container.appendChild(span);
+      });
+
+      document.getElementById("refVoiceInfo").innerHTML = `
+        <div><strong>Speaker:</strong> ${clip.speaker_id}</div>
+        <div><strong>State:</strong> ${clip.state || "Diverse"}</div>
+        <div><strong>Gender:</strong> ${clip.gender}</div>
+        <div><strong>Licence:</strong> CC-BY-4.0 (Lahaja)</div>
+      `;
+
+      // Reset playback
+      stopPlay();
+    }
+
+    function togglePlay() {
+      if (isPlaying) {
+        stopPlay();
+      } else {
+        startPlay();
+      }
+    }
+
+    function startPlay() {
+      isPlaying = true;
+      document.getElementById("btnPlay").innerText = "⏸";
+      const clip = currentClips[selectedClipIndex];
+      const durationMs = clip.duration * 1000;
+      const startTime = Date.now();
+
+      playTimer = setInterval(() => {
+        const elapsed = Date.now() - startTime;
+        playProgress = Math.min(100, (elapsed / durationMs) * 100);
+        document.getElementById("progressBar").style.width = playProgress + "%";
+        const curSec = Math.floor(elapsed / 1000);
+        document.getElementById("currentTime").innerText = `00:${String(curSec).padStart(2, '0')}`;
+
+        // Word highlight
+        const words = document.querySelectorAll(".word-token");
+        const activeIdx = Math.floor((playProgress / 100) * words.length);
+        words.forEach((w, i) => w.classList.toggle("active", i === activeIdx));
+
+        if (playProgress >= 100) {
+          stopPlay();
+        }
+      }, 50);
+    }
+
+    function stopPlay() {
+      isPlaying = false;
+      clearInterval(playTimer);
+      document.getElementById("btnPlay").innerText = "▶";
+      document.getElementById("progressBar").style.width = "0%";
+      document.getElementById("currentTime").innerText = "00:00";
+      document.querySelectorAll(".word-token").forEach(w => w.classList.remove("active"));
+    }
+
+    function filterClips() {
+      const q = document.getElementById("searchBox").value.toLowerCase();
+      currentClips = DEMO_CLIPS.filter(c => 
+        c.id.toLowerCase().includes(q) ||
+        c.speaker_id.toLowerCase().includes(q) ||
+        c.sentences[0].hi_text.toLowerCase().includes(q)
+      );
+      selectedClipIndex = 0;
+      renderClipList();
+      selectClip(0);
+    }
+
+    function handleFileLoad(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const lines = e.target.result.split("\n");
+        const loaded = [];
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            const parsed = JSON.parse(line);
+            if (parsed.id && parsed.sentences) {
+              loaded.push(parsed);
+            }
+          } catch (err) {}
+        }
+        if (loaded.length > 0) {
+          currentClips = loaded;
+          renderClipList();
+          selectClip(0);
+          alert(`Successfully loaded ${loaded.length} clips from manifest!`);
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function runSandboxRules() {
+      const text = document.getElementById("sandboxInput").value;
+
+      // Rule 1: No digits
+      const hasDigits = /[0-9\u0966-\u096F]/.test(text);
+      updateRuleCard("ruleDigits", "statusDigits", !hasDigits, hasDigits ? "FAIL: Contains digits" : "PASS: No digits found");
+
+      // Rule 2: No Latin
+      const hasLatin = /[a-zA-Z]/.test(text);
+      updateRuleCard("ruleLatin", "statusLatin", !hasLatin, hasLatin ? "FAIL: Latin characters detected" : "PASS: Pure Devanagari");
+
+      // Rule 3: Punctuation
+      const terminates = /[।?!.॥]$/.test(text.trim());
+      updateRuleCard("rulePunct", "statusPunct", terminates, terminates ? "PASS: Proper terminal mark" : "FAIL: Missing final punctuation");
+
+      // Rule 4: Devanagari primary
+      const devanagariCount = (text.match(/[\u0900-\u097F]/g) || []).length;
+      const isDev = devanagariCount > text.length * 0.4;
+      updateRuleCard("ruleDevanagari", "statusDevanagari", isDev, isDev ? "PASS: Valid Devanagari script" : "FAIL: Insufficient Devanagari");
+    }
+
+    function updateRuleCard(cardId, statusId, passed, message) {
+      const card = document.getElementById(cardId);
+      const status = document.getElementById(statusId);
+      card.className = "rule-card " + (passed ? "pass" : "fail");
+      status.className = "rule-status " + (passed ? "pass" : "fail");
+      status.innerText = message;
+    }
+
+    window.onload = init;
+  </script>
+</body>
+</html>

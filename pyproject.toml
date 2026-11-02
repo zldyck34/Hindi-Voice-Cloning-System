@@ -14,6 +14,8 @@ dependencies = [
     "soundfile",
     "jiwer",
     "rapidfuzz",
+    "pyyaml>=6.0.3",
+    "pydantic>=2.14.2",
 ]
 
 [project.optional-dependencies]
