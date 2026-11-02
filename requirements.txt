@@ -1,0 +1,15 @@
+# 1) Install PyTorch FIRST for your OS and CUDA build: https://pytorch.org/get-started/locally
+#    RTX 50-series GPUs (e.g. RTX 5060) need PyTorch compiled with CUDA 12.8 or newer.
+# 2) Core dependencies:
+numpy
+scipy
+soundfile
+jiwer
+rapidfuzz
+pytest
+
+# 3) Optional / full GPU pipeline dependencies:
+# transformers
+# accelerate
+# datasets
+# git+https://github.com/k2-fsa/OmniVoice.git
