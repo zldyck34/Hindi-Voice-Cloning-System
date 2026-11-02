@@ -5,42 +5,40 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "meeseks"
 version = "0.1.0"
-description = "Mr. Meeseks: Modular Hindi voice-cloning data pipeline for Speech-to-Speech Translation (Inter IIT Tech Meet 15.0 Sarvam PS)"
+description = "Mr. Meeseks: Modular Hindi voice-cloning data pipeline for Speech-to-Speech Translation"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
-    "numpy",
-    "scipy",
-    "soundfile",
-    "jiwer",
-    "rapidfuzz",
+    "datasets>=5.1.0",
+    "imageio-ffmpeg>=0.8.0",
+    "jiwer>=4.0.0",
+    "numpy>=2.5.4",
+    "omnivoice>=0.2.1",
     "pyyaml>=6.0.3",
-    "pydantic>=2.14.2",
-]
-
-[project.optional-dependencies]
-dev = [
-    "pytest>=7.0",
-]
-full = [
-    "torch",
-    "transformers",
-    "accelerate",
-    "datasets",
-    "omnivoice",
+    "rapidfuzz>=3.14.6",
+    "scipy>=1.18.1",
+    "soundfile>=0.14.0",
+    "torch>=2.11.0",
+    "transformers>=5.22.1",
 ]
 
 [project.scripts]
 meeseks = "meeseks.cli:main"
-s2st-data = "meeseks.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["."]
+include = ["meeseks*"]
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
-filterwarnings = [
-    "ignore::DeprecationWarning",
-    "ignore::UserWarning",
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchaudio = { index = "pytorch-cu128" }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
 ]

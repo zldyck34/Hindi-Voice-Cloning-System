@@ -1,100 +1,46 @@
-# Python artifacts
+# Environments and Python caches
+.venv/
 __pycache__/
 *.py[cod]
 *$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
 *.egg-info/
-.installed.cfg
-*.egg
-
-# Virtual environments
-.env
-.venv
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
-
-# Testing & Coverage
-.tox/
-.nox/
-.coverage
-.coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-*.py,cover
-.hypothesis/
+dist/
+build/
+.cache/
 .pytest_cache/
 
-# Audio and media files (Hard rule: Never commit audio)
+# Runtime data and outputs
+data/
+outputs/
+dataset/
+runs/
+rejected/
+
+# Audio and media
 *.wav
 *.mp3
 *.m4a
 *.flac
 *.ogg
-*.aac
-*.wma
 *.opus
-*.mp4
-*.avi
-*.mov
 
-# Datasets and large data directories
-data/inputs/
-data/recordings/
-data/refs/*.wav
-dataset/
-runs/
-outputs/
-rejected/
-*.tar
-*.tar.gz
-*.zip
-*.7z
-*.rar
-
-# Model weights & checkpoints
+# Model caches and checkpoints
 *.pt
 *.pth
 *.bin
 *.onnx
 *.safetensors
 *.ckpt
+huggingface/
 checkpoints/
 
-# Secrets, tokens and credentials
-.env*
-!*.example
-*token*
-*.key
-*.pem
+# Secrets and environment variables
+.env
+.env.*
 *.secret
 
-# IDE and OS
-.idea/
-.vscode/
-*.swp
-*.swo
-*~
+# OS & IDE
 .DS_Store
 Thumbs.db
-
-# Notebook checkpoints
-.ipynb_checkpoints
+.vscode/
+.idea/

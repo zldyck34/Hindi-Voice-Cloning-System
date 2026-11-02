@@ -1,29 +1,73 @@
+"""Unit tests for text rules, normalisation, key-span matching, and text sources."""
+from __future__ import annotations
+
+from pathlib import Path
 import pytest
-from meeseks.text import (
+
+from meeseks.registry import get_text_source, register_text_source
+from meeseks.text.match import check_clip, entity_score, key_hit, paired_bootstrap, wer_cer
+from meeseks.text.normalize import (
     DIGW,
-    FileTextGenerator,
-    Sentence,
-    StubTextGenerator,
-    check_clip,
     chunk_digit_words,
     collapse_digits,
     digits_only,
-    entity_score,
-    get_provider,
-    key_hit,
-    list_providers,
     norm,
     nosp,
-    paired_bootstrap,
-    prepare_for_tts,
-    text_issues,
-    wer_cer,
 )
+from meeseks.text.rules import is_valid_text, text_issues
+from meeseks.text.sources.base import Sentence, TextSource
+from meeseks.text.sources.file import FileTextSource
+from meeseks.quality.keep_rule import decide
+
+
+def test_spelling_variants_match_exactly_after_normalisation():
+    hit, tot, _ = entity_score(
+        ["पुणे", "बारह हजार चार सौ पचास"],
+        "पार्सल पुने में है बारा हजार चार सो पचास रुपए",
+    )
+    assert hit == tot == 2
+
+
+def test_latin_spellings_and_digits_are_accepted():
+    assert key_hit("टाटा|tata", "Tata Consultancy")
+    assert key_hit("9876543210", "मेरा नंबर 98765 43210 है")
+    assert key_hit("9876543210", "नौ आठ सात छह पाँच चार तीन दो एक शून्य")
+
+
+def test_wrong_digits_negation_and_amounts_still_fail_even_when_tolerant():
+    assert not key_hit("9876543210", "9876543201", fuzzy=75)
+    assert not key_hit("नहीं चाहिए|नही चाहिए", "मुझे यह लोन चाहिए", fuzzy=75)
+    assert not key_hit("बीस हजार", "पैंतालीस हजार", fuzzy=75)
+    assert not key_hit("तीन लाख", "तीन हजार", fuzzy=75)
+
+
+def test_tolerant_matching_accepts_small_spelling_changes_in_names_only():
+    assert not key_hit("सिद्धार्थ", "सिधार्थ")
+    assert key_hit("सिद्धार्थ", "सिधार्थ", fuzzy=75)
+    assert key_hit("घाटकोपर", "घटकोपर", fuzzy=75)
+
+
+def test_check_clip_and_filter_rule():
+    text = "मैंने पाँच लाख नहीं, तीन लाख रुपये जमा किए।"
+    keys = ["पाँच लाख", "तीन लाख", "नहीं"]
+    good = check_clip(text, keys, "मैंने पांच लाक नहीं तीन लाक रुपये जमा किये")
+    assert decide(good)[0] and good["all_keys"]
+
+    dropped = check_clip(text, keys, "मैंने रुपये जमा")
+    keep, reason = decide(dropped)
+    assert not keep and "CER" in reason
+
+    spelling_only = {"keys_total": 2, "all_keys": False, "missed": ["x"], "cer": 0.10}
+    assert decide(spelling_only)[0]
+
+    no_keys = {"keys_total": 0, "all_keys": True, "missed": [], "cer": 0.40}
+    assert not decide(no_keys)[0]
 
 
 def test_text_rules():
     assert text_issues("यह एक सही वाक्य है।") == []
     assert text_issues("क्या आप आ रहे हैं?") == []
+    assert is_valid_text("यह सही वाक्य है।") is True
     assert any("empty" in iss for iss in text_issues(""))
     assert any("punctuation" in iss for iss in text_issues("यह बिना विराम का है"))
     assert any("digits" in iss for iss in text_issues("खाते में 100 रुपये हैं।"))
@@ -39,43 +83,40 @@ def test_text_normalize():
     assert collapse_digits("नौ आठ सात") == "987"
 
 
-def test_text_match():
-    assert key_hit("एसबीआई|स्टेट बैंक", "स्टेट बैंक की शाखा") is True
-    assert key_hit("हज़ार", "सौ रुपये") is False
-    assert key_hit("रमेश शर्मा", "रमेश शमा", fuzzy=75) is True
-
-    hits, total, _ = entity_score(["एक", "दो", "तीन"], "एक दो")
-    assert hits == 2
-    assert total == 3
-
-    wer, cer = wer_cer("यह सही है।", "यह सही है।")
-    assert wer == 0.0
-    assert cer == 0.0
-
-    diff, ci = paired_bootstrap([1.0, 2.0, 3.0], [0.5, 1.5, 2.5])
-    assert abs(diff - 0.5) < 1e-4
-
-
-def test_text_tts_prep():
+def test_chunk_digit_words():
     raw = "कोड नौ आठ सात छह पाँच चार है।"
     chunked = chunk_digit_words(raw, chunk_size=3)
     assert chunked == "कोड नौ आठ सात, छह पाँच चार है।"
-    assert prepare_for_tts(raw, chunk_digits=False) == raw
-    assert prepare_for_tts(raw, chunk_digits=True) == chunked
 
 
-def test_text_generation(tmp_path):
-    stub_gen = StubTextGenerator()
-    sentences = list(stub_gen.generate(n=10, seed=42))
-    assert len(sentences) == 10
-    assert all(isinstance(s, Sentence) for s in sentences)
+def test_text_sources_and_registry(tmp_path: Path):
+    # Test JSONL reading
+    p_jsonl = tmp_path / "sents.jsonl"
+    p_jsonl.write_text('{"id": "s1", "text": "नमस्ते।", "keys": ["नमस्ते"], "category": "greeting", "corpus": "test"}\n', encoding="utf-8")
+    src = FileTextSource(p_jsonl)
+    sents = list(src.sentences())
+    assert len(sents) == 1
+    assert sents[0].id == "s1"
+    assert sents[0].text == "नमस्ते।"
+    assert sents[0].keys == ["नमस्ते"]
 
-    p = tmp_path / "test.jsonl"
-    p.write_text('{"id": "1", "text": "नमस्ते।", "category": "greeting", "keys": ["नमस्ते"]}\n', encoding="utf-8")
-    file_gen = FileTextGenerator(p)
-    f_sents = list(file_gen.generate(n=1))
-    assert len(f_sents) == 1
-    assert f_sents[0].text == "नमस्ते।"
+    # Test CSV reading
+    p_csv = tmp_path / "sents.csv"
+    p_csv.write_text("id,text,keys,category\ns2,धन्यवाद।,\"['धन्यवाद']\",courtesy\n", encoding="utf-8")
+    src_csv = FileTextSource(p_csv)
+    sents_csv = list(src_csv.sentences())
+    assert len(sents_csv) == 1
+    assert sents_csv[0].id == "s2"
+    assert "धन्यवाद" in sents_csv[0].keys
 
-    assert "file" in list_providers()
-    assert "stub" in list_providers()
+    # Test TXT reading
+    p_txt = tmp_path / "sents.txt"
+    p_txt.write_text("एक वाक्य।\nदूसरा वाक्य।\n", encoding="utf-8")
+    src_txt = FileTextSource(p_txt)
+    sents_txt = list(src_txt.sentences())
+    assert len(sents_txt) == 2
+    assert sents_txt[0].id == "s-00001"
+
+    # Test registry
+    cls = get_text_source("file")
+    assert cls is FileTextSource

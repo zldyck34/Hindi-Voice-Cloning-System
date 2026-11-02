@@ -1,93 +1,114 @@
-import sys
-from pathlib import Path
+"""Shared fixtures and fake models for fast unit tests without network downloads."""
+from __future__ import annotations
 
+from pathlib import Path
 import numpy as np
 import pytest
-import soundfile as sf
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-from meeseks.config import Config
-from meeseks.voices import Reference
+from meeseks.voices.bank import Reference
+from meeseks.text.sources.base import Sentence
 
 
 class FakeSynth:
-    """Stands in for OmniVoice: returns a 1.5 s tone and remembers what it was asked to say."""
+    """Stands in for OmniVoice: generates a synthetic sine tone and logs calls."""
     name = "fake"
     model_name = "sine"
 
     def __init__(self):
-        self.calls = []
+        self.calls: list[dict] = []
 
-    def synthesize(self, text, ref_wav, ref_text, seed=0):
+    def synthesize(self, text: str, ref_wav: str, ref_text: str, seed: int = 0) -> np.ndarray:
         self.calls.append({"text": text, "ref": ref_wav, "seed": seed})
         t = np.arange(int(24000 * 1.5)) / 24000
         return (0.3 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
 
-    def info(self):
+    def info(self) -> dict:
         return {"model": "sine"}
 
 
 class FakeASR:
-    """Stands in for Whisper: repeats the intended text, except where a scenario says to garble it."""
+    """Stands in for Whisper: echoes intended text unless programmed to garble."""
+    name = "fake"
+    model_name = "echo"
 
-    def __init__(self, synth, garble_first=(), always_garble=()):
+    def __init__(self, synth: FakeSynth, garble_first: tuple = (), always_garble: tuple = ()):
         self.synth = synth
         self.garble_first = set(garble_first)
         self.always_garble = set(always_garble)
-        self.seen = {}
+        self.seen: dict[str, int] = {}
 
-    def transcribe(self, y, sr=24000):
+    def transcribe(self, y: np.ndarray, sr: int = 24000) -> str:
         text = self.synth.calls[-1]["text"]
         n = self.seen[text] = self.seen.get(text, 0) + 1
         if text in self.always_garble or (text in self.garble_first and n == 1):
             return "कुछ और बात"
         return text
 
-    def info(self):
-        return {"model": "fake-asr"}
-
 
 @pytest.fixture
-def synth():
+def synth() -> FakeSynth:
     return FakeSynth()
 
 
 @pytest.fixture
-def cfg():
-    return Config()
+def refs(tmp_path: Path) -> list[Reference]:
+    out: list[Reference] = []
+    import soundfile as sf
+    dummy_wav = tmp_path / "dummy.wav"
+    sf.write(str(dummy_wav), np.zeros(24000 * 5, dtype=np.float32), 24000, subtype="PCM_16")
 
-
-@pytest.fixture
-def refs(tmp_path):
-    out = []
-    # Create real 16-bit 24 kHz WAV files for the fake references
-    sample_wav = tmp_path / "refs"
-    sample_wav.mkdir(parents=True, exist_ok=True)
-    t = np.arange(int(24000 * 4.0)) / 24000
-    y = (0.2 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
-
-    for i, (lang, g) in enumerate([("Marathi", "F"), ("Bengali", "M"), ("Tamil", "F"), ("Marathi", "M")]):
-        w_path = sample_wav / f"v{i}.wav"
-        sf.write(str(w_path), y, 24000, subtype="PCM_16")
-        out.append(Reference(
-            id=f"v{i}",
-            wav=str(w_path),
-            text="यह संदर्भ वाक्य है।",
-            speaker=f"spk_{i % 2}",
-            native_language=lang,
-            gender=g,
-            duration=4.0,
-            consent="self",
-        ))
+    meta = [
+        ("lah001", "Marathi", "F", "Maharashtra"),
+        ("lah002", "Bengali", "M", "West Bengal"),
+        ("lah003", "Tamil", "F", "Tamil Nadu"),
+        ("lah004", "Marathi", "M", "Maharashtra"),
+    ]
+    for i, (spk, lang, g, st) in enumerate(meta):
+        out.append(
+            Reference(
+                id=f"{spk}_1",
+                speaker=spk,
+                file=str(dummy_wav),
+                text="यह संदर्भ वाक्य है।",
+                native_language=lang,
+                gender=g,
+                state=st,
+                consent="CC-BY-4.0",
+                duration=5.0,
+            )
+        )
     return out
 
 
 @pytest.fixture
-def sentences():
+def sentences() -> list[Sentence]:
     return [
-        {"id": "S1", "text": "मैंने पाँच लाख नहीं, तीन लाख रुपये जमा किए।", "keys": ["पाँच लाख", "तीन लाख", "नहीं"], "category": "amount"},
-        {"id": "S2", "text": "मेरा नंबर नौ आठ सात छह पाँच चार तीन दो एक शून्य है।", "keys": ["9876543210"], "category": "digits"},
-        {"id": "S3", "text": "कल की मीटिंग में प्रोजेक्ट की डेडलाइन पर बात होगी।", "keys": ["मीटिंग|meeting", "प्रोजेक्ट|project"], "category": "codemix"},
-        {"id": "S4", "text": "यह एक साधारण वाक्य है।", "keys": [], "category": "plain"},
+        Sentence(
+            id="S1",
+            text="मैंने पाँच लाख नहीं, तीन लाख रुपये जमा किए।",
+            keys=["पाँच लाख", "तीन लाख", "नहीं"],
+            category="amount",
+            corpus="test",
+        ),
+        Sentence(
+            id="S2",
+            text="मेरा नंबर नौ आठ सात छह पाँच चार तीन दो एक शून्य है।",
+            keys=["9876543210"],
+            category="digits",
+            corpus="test",
+        ),
+        Sentence(
+            id="S3",
+            text="कल की मीटिंग में प्रोजेक्ट की डेडलाइन पर बात होगी।",
+            keys=["मीटिंग|meeting", "प्रोजेक्ट|project"],
+            category="codemix",
+            corpus="test",
+        ),
+        Sentence(
+            id="S4",
+            text="यह एक साधारण वाक्य है।",
+            keys=[],
+            category="plain",
+            corpus="test",
+        ),
     ]
