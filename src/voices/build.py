@@ -70,7 +70,7 @@ def select_lahaja_bank(
             continue
         speaker_clips[sp_id].append((row, clean_text))
         gender = str(row.get("gender") or "Unknown").capitalize()
-        state = str(row.get("native_state") or "Unknown")
+        state = str(row.get("native_state") or row.get("state") or "Unknown")
         speaker_meta[sp_id] = (gender, state)
 
     # Filter speakers with at least 1 clip
@@ -133,7 +133,16 @@ def build_bank_from_dataset(
             ds = ds.cast_column("audio_filepath", Audio(decode=False))
         if "audio" in ds.features:
             ds = ds.cast_column("audio", Audio(decode=False))
-        dataset_records = [row for row in ds]
+        dataset_records = [dict(row, source_dataset="ai4bharat/Lahaja") for row in ds]
+
+        # Load IndicVoices if available or requested for higher diversity
+        iv_path = Path("data/indicvoices_valid.parquet")
+        if target_speakers > 115 or iv_path.exists():
+            if iv_path.exists():
+                import pandas as pd
+                df_iv = pd.read_parquet(iv_path)
+                iv_records = [dict(r.to_dict(), source_dataset="ai4bharat/IndicVoices") for _, r in df_iv.iterrows()]
+                dataset_records.extend(iv_records)
 
     selected = select_lahaja_bank(
         dataset_records,
@@ -147,7 +156,7 @@ def build_bank_from_dataset(
     for item in selected:
         row = item["row"]
         g = str(row.get("gender") or "Unknown").capitalize()
-        s = str(row.get("native_state") or "Unknown")
+        s = str(row.get("native_state") or row.get("state") or "Unknown")
         counts[(g, s)] += 1
         unique_speakers.add(item["sp_id"])
 
@@ -227,9 +236,9 @@ def build_bank_from_dataset(
             language="hi",
             gender=str(row.get("gender") or "").capitalize(),
             native_language=str(row.get("native_language") or "Hindi"),
-            state=str(row.get("native_state") or ""),
-            district=str(row.get("native_district") or ""),
-            source="ai4bharat/Lahaja",
+            state=str(row.get("native_state") or row.get("state") or ""),
+            district=str(row.get("native_district") or row.get("district") or ""),
+            source=str(row.get("source_dataset") or "ai4bharat/Lahaja"),
             consent="CC-BY-4.0",
             duration=round(dur, 2),
             notes="; ".join(notes),
