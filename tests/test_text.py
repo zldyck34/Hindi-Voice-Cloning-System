@@ -12,7 +12,9 @@ from meeseks.text.normalize import (
     collapse_digits,
     digits_only,
     norm,
+    normalize_whisper_to_devanagari,
     nosp,
+    number_to_hindi,
 )
 from meeseks.text.rules import is_valid_text, text_issues
 from meeseks.text.sources.base import Sentence, TextSource
@@ -120,3 +122,35 @@ def test_text_sources_and_registry(tmp_path: Path):
     # Test registry
     cls = get_text_source("file")
     assert cls is FileTextSource
+
+
+def test_number_to_hindi():
+    assert number_to_hindi(0) == "शून्य"
+    assert number_to_hindi(12) == "बारह"
+    assert number_to_hindi(66) == "छियासठ"
+    assert number_to_hindi(66000) == "छियासठ हज़ार"
+    assert number_to_hindi(5500000) == "पचपन लाख"
+    assert number_to_hindi(25050000) == "दो करोड़ पचास लाख पचास हज़ार"
+
+
+def test_normalize_whisper_to_devanagari():
+    raw_whisper = "मैं HDFC Bank में 66,000 रुपए जमा करना चाहता हूँ।"
+    normalized = normalize_whisper_to_devanagari(raw_whisper)
+    assert "एचडीएफसी" in normalized
+    assert "बैंक" in normalized
+    assert "छियासठ हज़ार" in normalized
+
+
+def test_whisper_script_and_numeral_mismatch_kept():
+    target = "मैं एचडीएफसी बैंक में नया खाता खोलना चाहता हूँ, नहीं नहीं माफ कीजिए, छियासठ हज़ार रुपये का ही खोलना है।"
+    keys = ["एचडीएफसी बैंक", "छियासठ हज़ार रुपये"]
+    hyp = "मैं HDFC Bank में नया खाता खोलना चाहता हूँ, नहीं नहीं माफ कीजिए, 66,000 रुपए का ही खोलना है।"
+
+    chk = check_clip(target, keys, hyp)
+    keep, reason = decide(chk)
+
+    # Must be kept!
+    assert keep is True
+    assert chk["cer"] < 0.10
+    assert "छियासठ हज़ार" in chk["hyp_normalized"]
+    assert "एचडीएफसी बैंक" in chk["hyp_normalized"]

@@ -5,7 +5,13 @@ import re
 from typing import Sequence
 import numpy as np
 
-from .normalize import collapse_digits, digits_only, norm, nosp
+from .normalize import (
+    collapse_digits,
+    digits_only,
+    norm,
+    normalize_whisper_to_devanagari,
+    nosp,
+)
 
 _DEV = re.compile(r"[\u0900-\u097F]")
 _NOFUZZY_WORDS = [
@@ -26,18 +32,29 @@ def _fuzzy_in(a: str, tn: str, thr: int) -> bool:
 
 def key_hit(group: str, transcript: str, fuzzy: int | None = None) -> bool:
     """Check if any spelling variant in group ('alt1|alt2|...') appears in transcript."""
-    tn = nosp(norm(transcript))
-    dg = digits_only(transcript)
+    dg_raw = digits_only(transcript)
+    tn_raw = nosp(norm(transcript))
+
+    trans_dev = normalize_whisper_to_devanagari(transcript)
+    tn_dev = nosp(norm(trans_dev))
+    dg_dev = digits_only(trans_dev)
+
     for alt in group.split("|"):
         a = alt.strip()
         if not a:
             continue
-        if re.fullmatch(r"[0-9 ,]+", a) and re.sub(r"\D", "", a) in dg:
+        digits_a = re.sub(r"\D", "", a)
+        if digits_a and (digits_a in dg_raw or digits_a in dg_dev):
+            return True
+        if re.fullmatch(r"[0-9 ,]+", a) and digits_a in dg_raw:
             return True
         na = nosp(norm(a))
-        if na in tn:
+        if na in tn_raw or na in tn_dev:
             return True
-        if fuzzy and _DEV.search(a) and _fuzzy_in(na, tn, fuzzy):
+        na_dev = nosp(norm(normalize_whisper_to_devanagari(a)))
+        if na_dev and (na_dev in tn_raw or na_dev in tn_dev):
+            return True
+        if fuzzy and _DEV.search(a) and (_fuzzy_in(na, tn_raw, fuzzy) or _fuzzy_in(na, tn_dev, fuzzy)):
             return True
     return False
 
@@ -74,8 +91,9 @@ def paired_bootstrap(a: Sequence[float], b: Sequence[float], n: int = 5000, seed
 
 def check_clip(text: str, keys: list[str], hyp: str, fuzzy: int = 75) -> dict:
     """Score an ASR transcript (hyp) against reference text and expected key spans."""
-    hits_n, total, hits = entity_score(keys or [], hyp, fuzzy=fuzzy or None)
-    wer, cer = wer_cer(text, hyp)
+    hyp_dev = normalize_whisper_to_devanagari(hyp)
+    hits_n, total, hits = entity_score(keys or [], hyp_dev, fuzzy=fuzzy or None)
+    wer, cer = wer_cer(text, hyp_dev)
     return {
         "keys_total": total,
         "keys_found": hits_n,
@@ -85,4 +103,5 @@ def check_clip(text: str, keys: list[str], hyp: str, fuzzy: int = 75) -> dict:
         "cer": cer,
         "wer": wer,
         "hyp": hyp,
+        "hyp_normalized": hyp_dev,
     }
