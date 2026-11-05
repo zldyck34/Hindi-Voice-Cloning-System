@@ -30,8 +30,31 @@ def _fuzzy_in(a: str, tn: str, thr: int) -> bool:
     return fuzz.partial_ratio(a, tn) >= thr
 
 
+ORGANIZATION_ACRONYMS: dict[str, list[str]] = {
+    "नेशनल टेस्टिंग एजेंसी": ["nta", "एनटीए", "national testing agency"],
+    "रेजिडेंट वेलफेयर एसोसिएशन": ["rwa", "आरडब्ल्यूए"],
+    "कर्मचारी भविष्य निधि संगठन": ["epfo", "ईपीएफओ", "पीएफ", "pf"],
+    "विश्वविद्यालय अनुदान आयोग": ["ugc", "यूजीसी"],
+    "केंद्रीय माध्यमिक शिक्षा बोर्ड": ["cbse", "सीबीएसई"],
+    "भारतीय विशिष्ट पहचान प्राधिकरण": ["uidai", "आधार", "aadhaar"],
+    "भारतीय मौसम विज्ञान विभाग": ["imd", "मौसम विभाग"],
+    "भारतीय क्रिकेट कंट्रोल बोर्ड": ["bcci", "बीसीसीआई"],
+    "प्रथम सूचना रिपोर्ट": ["fir", "एफआईआर"],
+    "भारत संचार निगम लिमिटेड": ["bsnl", "बीएसएनएल"],
+    "दिल्ली मेट्रो रेल कॉर्पोरेशन": ["dmrc", "डीएमआरसी"],
+    "आईआरसीटीसी": ["irctc"],
+    "अखिल भारतीय आयुर्विज्ञान संस्थान": ["aiims", "एम्स"],
+    "नेशनल पेमेंट्स कॉर्पोरेशन ऑफ़ इंडिया": ["npci", "एनपीसीआई"],
+    "रिज़र्व बैंक ऑफ़ इंडिया": ["rbi", "आरबीआई"],
+    "स्टेट बैंक ऑफ़ इंडिया": ["sbi", "एसबीआई"],
+    "पंजाब नेशनल बैंक": ["pnb", "पीएनबी"],
+}
+
+
 def key_hit(group: str, transcript: str, fuzzy: int | None = None) -> bool:
-    """Check if any spelling variant in group ('alt1|alt2|...') appears in transcript."""
+    """Check if any spelling variant in group ('alt1|alt2|...') appears in transcript.
+    Automatically expands known Indian organization names into their common acronyms.
+    """
     dg_raw = digits_only(transcript)
     tn_raw = nosp(norm(transcript))
 
@@ -39,10 +62,16 @@ def key_hit(group: str, transcript: str, fuzzy: int | None = None) -> bool:
     tn_dev = nosp(norm(trans_dev))
     dg_dev = digits_only(trans_dev)
 
-    for alt in group.split("|"):
-        a = alt.strip()
-        if not a:
-            continue
+    # Collect all explicit alternatives and their automatic acronym expansions
+    variants = []
+    for raw_alt in group.split("|"):
+        alt_clean = raw_alt.strip()
+        if alt_clean:
+            variants.append(alt_clean)
+            if alt_clean in ORGANIZATION_ACRONYMS:
+                variants.extend(ORGANIZATION_ACRONYMS[alt_clean])
+
+    for a in variants:
         digits_a = re.sub(r"\D", "", a)
         if digits_a and (digits_a in dg_raw or digits_a in dg_dev):
             return True

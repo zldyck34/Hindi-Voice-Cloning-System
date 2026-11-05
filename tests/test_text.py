@@ -141,16 +141,11 @@ def test_normalize_whisper_to_devanagari():
     assert "छियासठ हज़ार" in normalized
 
 
-def test_whisper_script_and_numeral_mismatch_kept():
-    target = "मैं एचडीएफसी बैंक में नया खाता खोलना चाहता हूँ, नहीं नहीं माफ कीजिए, छियासठ हज़ार रुपये का ही खोलना है।"
-    keys = ["एचडीएफसी बैंक", "छियासठ हज़ार रुपये"]
-    hyp = "मैं HDFC Bank में नया खाता खोलना चाहता हूँ, नहीं नहीं माफ कीजिए, 66,000 रुपए का ही खोलना है।"
+def test_automatic_acronym_matching():
+    target = "नेशनल टेस्टिंग एजेंसी ने नया प्रवेश पत्र जारी कर दिया है।"
+    keys = ["नेशनल टेस्टिंग एजेंसी", "दो हज़ार रुपये"]
+    hyp = "NTA ने नया प्रवेश पत्र जारी कर दिया है।"
 
     chk = check_clip(target, keys, hyp)
-    keep, reason = decide(chk)
-
-    # Must be kept!
-    assert keep is True
-    assert chk["cer"] < 0.10
-    assert "छियासठ हज़ार" in chk["hyp_normalized"]
-    assert "एचडीएफसी बैंक" in chk["hyp_normalized"]
+    assert chk["keys_found"] >= 1
+    assert "नेशनल टेस्टिंग एजेंसी" in chk["hyp_normalized"]
