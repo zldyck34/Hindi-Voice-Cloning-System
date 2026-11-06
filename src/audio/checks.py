@@ -21,18 +21,14 @@ def trim_silence_and_tails(
     if len(y) == 0:
         return y
 
-    # Compute short-time energy in 20 ms windows
+    # Compute short-time energy in 20 ms windows (vectorized sliding window)
     frame_len = int(sr * 0.020)
     hop_len = int(sr * 0.010)
     if len(y) < frame_len:
         return y
 
-    num_frames = (len(y) - frame_len) // hop_len + 1
-    rms = np.zeros(num_frames, dtype=np.float32)
-    for i in range(num_frames):
-        start = i * hop_len
-        frame = y[start : start + frame_len]
-        rms[i] = np.sqrt(np.mean(frame**2) + 1e-12)
+    frames = np.lib.stride_tricks.sliding_window_view(y, frame_len)[::hop_len]
+    rms = np.sqrt(np.mean(frames.astype(np.float32, copy=False)**2, axis=-1) + 1e-12)
 
     # Reference speech level (90th percentile of RMS)
     ref_rms = float(np.percentile(rms, 90))

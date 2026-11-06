@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import numpy as np
 import pytest
 
 from conftest import FakeASR, FakeSynth
@@ -72,3 +73,19 @@ def test_resume_skips_finished_pairs(tmp_path: Path, synth: FakeSynth, refs, sen
     assert stats["kept"] == 2
     assert len(synth.calls) == n_calls + 2
     assert len(read_jsonl(tmp_path / "synth_manifest.jsonl")) == 4
+
+
+def test_precache_prompts_is_called_for_voice_references(tmp_path: Path, synth: FakeSynth, refs, sentences):
+    cfg = Config()
+    run_synthesis(cfg, sentences, refs, synth, FakeASR(synth), tmp_path, progress=None)
+    # Ensure precache_prompts was called upfront
+    assert len(synth.precached) > 0
+    assert all(r in [ref.id for ref in refs] for r in synth.precached)
+
+
+def test_wavlm_speaker_similarity_singleton():
+    from meeseks.quality.speaker import check_speaker_similarity
+    # When threshold is None, fast-path returns immediately without instantiating models
+    ok, score = check_speaker_similarity(np.zeros(24000), np.zeros(24000), sr=24000, threshold=None)
+    assert ok is True
+    assert score == 1.0

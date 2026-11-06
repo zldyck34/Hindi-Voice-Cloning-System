@@ -16,6 +16,12 @@ class FakeSynth:
 
     def __init__(self):
         self.calls: list[dict] = []
+        self.precached: list[str] = []
+
+    def precache_prompts(self, refs) -> int:
+        for r in refs:
+            self.precached.append(getattr(r, "id", str(r)))
+        return len(self.precached)
 
     def synthesize(self, text: str, ref_wav: str, ref_text: str, seed: int = 0) -> np.ndarray:
         self.calls.append({"text": text, "ref": ref_wav, "seed": seed})
@@ -43,6 +49,9 @@ class FakeASR:
         if text in self.always_garble or (text in self.garble_first and n == 1):
             return "कुछ और बात"
         return text
+
+    def transcribe_batch(self, ys: list[np.ndarray], sr: int = 24000, batch_size: int = 8) -> list[str]:
+        return [self.transcribe(y, sr=sr) for y in ys]
 
 
 @pytest.fixture

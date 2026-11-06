@@ -94,6 +94,21 @@ def run_synthesis(
 
     tts_info = synth.info() if hasattr(synth, "info") else {"name": getattr(synth, "name", "unknown")}
 
+    # Pre-cache reference voice clone prompts if supported (massive GPU time saver)
+    if hasattr(synth, "precache_prompts"):
+        unique_refs = list({v.id: v for _, v in pairs}.values())
+        if progress:
+            progress(f"Pre-caching voice clone prompts for {len(unique_refs)} distinct references...")
+        synth.precache_prompts(unique_refs)
+
+    # Attempt log buffer to minimize filesystem open/close thrashing
+    attempt_buffer: list[dict[str, Any]] = []
+
+    def flush_attempts() -> None:
+        if attempt_buffer:
+            write_jsonl(attempts_p, attempt_buffer, append=True)
+            attempt_buffer.clear()
+
     for n, (s_item, voice) in enumerate(pairs, 1):
         if accumulated_dur >= max_hours_sec:
             if progress:
@@ -166,28 +181,26 @@ def run_synthesis(
                         keep = False
                         reason = f"speaker similarity {spk_sim:.3f} < floor {cfg.min_speaker_similarity}"
 
-            # Log attempt
-            write_jsonl(
-                attempts_p,
-                [
-                    {
-                        "id": rec_id,
-                        "sentence_id": s_id,
-                        "voice_id": voice.id,
-                        "attempt": attempt,
-                        "seed": seed,
-                        "kept": keep,
-                        "reason": reason,
-                        "audio_sec": round(dur, 3),
-                        "gen_sec": round(gen_sec, 3),
-                        "cer": None if chk is None else round(chk["cer"], 4),
-                        "keys_found": None if chk is None else chk["keys_found"],
-                        "keys_total": None if chk is None else chk["keys_total"],
-                        "hyp": None if chk is None else chk["hyp"],
-                    }
-                ],
-                append=True,
+            # Buffer attempt log entry
+            attempt_buffer.append(
+                {
+                    "id": rec_id,
+                    "sentence_id": s_id,
+                    "voice_id": voice.id,
+                    "attempt": attempt,
+                    "seed": seed,
+                    "kept": keep,
+                    "reason": reason,
+                    "audio_sec": round(dur, 3),
+                    "gen_sec": round(gen_sec, 3),
+                    "cer": None if chk is None else round(chk["cer"], 4),
+                    "keys_found": None if chk is None else chk["keys_found"],
+                    "keys_total": None if chk is None else chk["keys_total"],
+                    "hyp": None if chk is None else chk["hyp"],
+                }
             )
+            if len(attempt_buffer) >= 10:
+                flush_attempts()
 
             if keep:
                 rel = f"audio/{rec_id}.wav"
@@ -218,6 +231,7 @@ def run_synthesis(
                 stats["kept"] += 1
                 stats["first_try"] += attempt == 0
                 stats["total_audio_sec"] += dur
+                flush_attempts()
                 kept = True
                 break
             else:
@@ -227,6 +241,7 @@ def run_synthesis(
                     write_wav16(out / rej_rel, y, cfg.sample_rate)
 
         if not kept:
+            flush_attempts()
             write_jsonl(
                 failed_p,
                 [{"id": rec_id, "sentence_id": s_id, "voice_id": voice.id, "text": s_text}],
@@ -237,7 +252,7 @@ def run_synthesis(
         if progress and n % 5 == 0:
             progress(f"{n}/{len(pairs)} pairs | kept {stats['kept']} | failed {stats['failed']} | audio {accumulated_dur/3600:.2f}h")
 
-        if n % 50 == 0:
+        if n % 100 == 0:
             try:
                 import torch
                 if torch.cuda.is_available():
@@ -245,6 +260,7 @@ def run_synthesis(
             except Exception:
                 pass
 
+    flush_attempts()
     done_total = stats["kept"] + stats["failed"]
     stats["first_try_rate"] = round(stats["first_try"] / done_total, 3) if done_total else None
     stats["attempts_per_kept"] = round(stats["attempts"] / stats["kept"], 3) if stats["kept"] else None
