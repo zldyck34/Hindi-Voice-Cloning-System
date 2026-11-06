@@ -54,7 +54,9 @@ class Reference:
 
 
 def _resolve(file_path: str, bank_dir: Path) -> str:
-    p = Path(file_path)
+    # Normalize backslashes to forward slashes for cross-platform POSIX (Linux/Colab) compatibility
+    normalized = str(file_path).replace("\\", "/")
+    p = Path(normalized)
     if p.is_absolute() and p.exists():
         return str(p)
     for base in (Path.cwd(), bank_dir, bank_dir.parent):

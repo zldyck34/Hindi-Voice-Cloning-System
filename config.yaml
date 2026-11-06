@@ -38,5 +38,5 @@ gap_ms: 350                    # ms of digital silence between sentences
 session_sec: [10.0, 55.0]      # min and max session duration when composed
 max_hours: 200.0               # PS hard limit is 200 hours
 sample_rate: 24000
-save_rejected: true
+save_rejected: false
 corpus_name: "synthetic-llm"

@@ -237,6 +237,14 @@ def run_synthesis(
         if progress and n % 5 == 0:
             progress(f"{n}/{len(pairs)} pairs | kept {stats['kept']} | failed {stats['failed']} | audio {accumulated_dur/3600:.2f}h")
 
+        if n % 50 == 0:
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
+
     done_total = stats["kept"] + stats["failed"]
     stats["first_try_rate"] = round(stats["first_try"] / done_total, 3) if done_total else None
     stats["attempts_per_kept"] = round(stats["attempts"] / stats["kept"], 3) if stats["kept"] else None

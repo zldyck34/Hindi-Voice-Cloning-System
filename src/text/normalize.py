@@ -21,7 +21,7 @@ _MAPS = [
     ("ण", "न"),
 ]
 _TOKEN_FIX = {"लाक": "लाख", "बारा": "बारह", "तेरा": "तेरह", "रुपए": "रुपये"}
-_PUNCT = re.compile(r"[।॥,.?!;:'\"“”‘’()\[\]{}\-–—/\\|…&@#%*+=_~`<>]")
+_PUNCT = re.compile(r"[।॥,.?!;:'\"“”‘’()\[\]{}\-–—/\\|…&@#%*+=_~`<>₹]")
 
 
 def norm(t: str) -> str:
@@ -171,6 +171,15 @@ ALIAS_MAP: dict[str, str] = {
     "lic": "एलआईसी",
     "npci": "एनपीसीआई",
     "sebi": "सेबी",
+    "kotak": "कोटक",
+    "axis": "एक्सिस",
+    "canara": "केनरा",
+    "paytm": "पेटीएम",
+    "phonepe": "फोनपे",
+    "bharatpe": "भारतपे",
+    "cred": "क्रेड",
+    "muthoot": "मुथूट",
+    "bajaj": "बजाज",
     "bank": "बैंक",
     "otp": "ओटीपी",
     "pin": "पिन",
@@ -186,6 +195,7 @@ ALIAS_MAP: dict[str, str] = {
     "airtel": "एयरटेल",
     "bsnl": "बीएसएनएल",
     "vi": "वीआई",
+    "vodafone": "वोडाफोन",
     "tcs": "टीसीएस",
     "infosys": "इंफोसिस",
     "google": "गूगल",
@@ -195,12 +205,34 @@ ALIAS_MAP: dict[str, str] = {
     "zomato": "ज़ोमैटो",
     "zepto": "ज़ेप्टो",
     "blinkit": "ब्लिंकइट",
+    "meesho": "मीशो",
+    "myntra": "मिंत्रा",
+    "nykaa": "नायका",
+    "bigbasket": "बिगबास्केट",
     "sim": "सिम",
     "esim": "ई-सिम",
     "wifi": "वाई-फाई",
     "sms": "एसएमएस",
     "id": "आईडी",
-    # Government & Institutions
+    # Travel & Transport
+    "indigo": "इंडिगो",
+    "spicejet": "स्पाइसजेट",
+    "ola": "ओला",
+    "uber": "उबर",
+    "redbus": "रेडबस",
+    "irctc": "आईआरसीटीसी",
+    "dmrc": "डीएमआरसी",
+    "fastag": "फास्टैग",
+    # Healthcare
+    "aiims": "एम्स",
+    "apollo": "अपोलो",
+    "fortis": "फोर्टिस",
+    "medanta": "मेदांता",
+    "max": "मैक्स",
+    "opd": "ओपीडी",
+    "icu": "आईसीयू",
+    "mri": "एमआरआई",
+    # Government, Education & Institutions
     "nta": "नेशनल टेस्टिंग एजेंसी",
     "rwa": "रेजिडेंट वेलफेयर एसोसिएशन",
     "epfo": "कर्मचारी भविष्य निधि संगठन",
@@ -214,18 +246,17 @@ ALIAS_MAP: dict[str, str] = {
     "ugc": "विश्वविद्यालय अनुदान आयोग",
     "cbse": "केंद्रीय माध्यमिक शिक्षा बोर्ड",
     "iit": "आईआईटी",
-    "aiims": "एम्स",
+    "ignou": "इग्नू",
     "isro": "इसरो",
     "bcci": "बीसीसीआई",
     "ipl": "आईपीएल",
-    "irctc": "आईआरसीटीसी",
-    "dmrc": "डीएमआरसी",
     "imd": "भारतीय मौसम विज्ञान विभाग",
     "fir": "एफआईआर",
-    "mri": "एमआरआई",
-    "opd": "ओपीडी",
-    "icu": "आईसीयू",
-    "fastag": "फास्टैग",
+    "esic": "ईएसआईसी",
+    "nhai": "एनएचएआई",
+    "dda": "डीडीए",
+    "pib": "पीआईबी",
+    "igl": "आईजीएल",
     "tata": "टाटा",
 }
 
@@ -233,7 +264,8 @@ ALIAS_MAP: dict[str, str] = {
 def normalize_whisper_to_devanagari(text: str) -> str:
     """Normalize Whisper hypothesis by converting Arabic/Devanagari numerals to spoken
 
-    Devanagari Hindi words and common Latin acronyms to phonetic Devanagari.
+    Devanagari Hindi words, currency markers to रुपये, percentages to प्रतिशत,
+    and common Latin acronyms to phonetic Devanagari.
     Prevents false CER inflation caused by script/numeral mismatches.
     """
     if not text:
@@ -242,10 +274,22 @@ def normalize_whisper_to_devanagari(text: str) -> str:
     # Translate Devanagari numerals to ASCII digits first
     t = text.translate(_DEV_DIG)
 
-    # Convert numerals (e.g. 66,000 or 1234) into spoken Hindi words
+    # 1. Normalize currency symbols/prefixes/suffixes (₹15,000, Rs. 15,000, 15,000/-, INR 15000)
+    t = re.sub(r"(?:₹|rs\.?|inr)\s*(\d+(?:,\d+)*(?:\.\d+)?)", r"\1 रुपये", t, flags=re.IGNORECASE)
+    t = re.sub(r"(\d+(?:,\d+)*(?:\.\d+)?)\s*(?:₹|/-|rs\.?|inr)", r"\1 रुपये", t, flags=re.IGNORECASE)
+
+    # 2. Normalize percentage symbol (% -> प्रतिशत)
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 प्रतिशत", t)
+
+    # 3. Convert numerals (Indian/Western commas, decimals, long digit strings) into spoken Hindi words
     def _repl_num(m: re.Match) -> str:
         raw = m.group().replace(",", "")
         try:
+            if "." in raw:
+                parts = raw.split(".")
+                int_part = int(parts[0]) if parts[0] else 0
+                dec_words = " ".join(UNITS_0_TO_99[int(d)] for d in parts[1])
+                return f"{number_to_hindi(int_part)} दशमलव {dec_words}".strip()
             val = int(raw)
             # Standard integer amounts up to 99 crore
             if val <= 999999999:
@@ -255,10 +299,10 @@ def normalize_whisper_to_devanagari(text: str) -> str:
         except Exception:
             return m.group()
 
-    # Matches numbers with optional commas or plain digit strings
-    t = re.sub(r"\b\d{1,3}(?:,\d{3})+\b|\b\d+\b", _repl_num, t)
+    # Matches numbers with optional commas (Western or Indian grouping) and optional decimal points
+    t = re.sub(r"\b\d+(?:,\d+)+(?:\.\d+)?\b|\b\d+\.\d+\b|\b\d+\b", _repl_num, t)
 
-    # Convert common English brand/bank acronyms to Devanagari
+    # 4. Convert common English brand/bank acronyms to Devanagari
     tokens = t.split()
     converted: list[str] = []
     for tok in tokens:

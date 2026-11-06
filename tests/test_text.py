@@ -149,3 +149,23 @@ def test_automatic_acronym_matching():
     chk = check_clip(target, keys, hyp)
     assert chk["keys_found"] >= 1
     assert "नेशनल टेस्टिंग एजेंसी" in chk["hyp_normalized"]
+
+
+def test_indian_currency_and_numbers_normalization():
+    # Indian commas and currency prefixes
+    raw = "मैंने खाते में ₹1,50,000 जमा किए और 7.5% ब्याज मिला।"
+    norm_text = normalize_whisper_to_devanagari(raw)
+    assert "एक लाख पचास हज़ार रुपये" in norm_text
+    assert "सात दशमलव पाँच प्रतिशत" in norm_text
+
+
+def test_parenthetical_acronym_and_fraction_matching():
+    # Parenthetical institutional acronyms
+    target = "अखिल भारतीय आयुर्विज्ञान संस्थान (एम्स) ने नई गाइडलाइन जारी की।"
+    keys = ["अखिल भारतीय आयुर्विज्ञान संस्थान (एम्स)", "डेढ़ लाख रुपये"]
+    hyp = "AIIMS ने नई गाइडलाइन जारी की और 1.5 लाख रुपये का बजट दिया।"
+
+    chk = check_clip(target, keys, hyp)
+    assert chk["all_keys"] is True
+    assert chk["keys_found"] == 2
+

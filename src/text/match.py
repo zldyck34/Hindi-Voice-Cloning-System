@@ -31,29 +31,86 @@ def _fuzzy_in(a: str, tn: str, thr: int) -> bool:
 
 
 ORGANIZATION_ACRONYMS: dict[str, list[str]] = {
+    # Education & Institutions
     "नेशनल टेस्टिंग एजेंसी": ["nta", "एनटीए", "national testing agency"],
-    "रेजिडेंट वेलफेयर एसोसिएशन": ["rwa", "आरडब्ल्यूए"],
-    "कर्मचारी भविष्य निधि संगठन": ["epfo", "ईपीएफओ", "पीएफ", "pf"],
     "विश्वविद्यालय अनुदान आयोग": ["ugc", "यूजीसी"],
     "केंद्रीय माध्यमिक शिक्षा बोर्ड": ["cbse", "सीबीएसई"],
+    "भारतीय प्रौद्योगिकी संस्थान": ["iit", "आईआईटी"],
+    "इग्नू": ["ignou", "इन्दिरा गांधी राष्ट्रीय मुक्त विश्वविद्यालय"],
+    # Government & Public Services
+    "रेजिडेंट वेलफेयर एसोसिएशन": ["rwa", "आरडब्ल्यूए"],
+    "कर्मचारी भविष्य निधि संगठन": ["epfo", "ईपीएफओ", "पीएफ", "pf"],
     "भारतीय विशिष्ट पहचान प्राधिकरण": ["uidai", "आधार", "aadhaar"],
     "भारतीय मौसम विज्ञान विभाग": ["imd", "मौसम विभाग"],
-    "भारतीय क्रिकेट कंट्रोल बोर्ड": ["bcci", "बीसीसीआई"],
+    "कर्मचारी राज्य बीमा निगम": ["esic", "ईएसआईसी"],
+    "राष्ट्रीय राजमार्ग प्राधिकरण": ["nhai", "एनएचएआई"],
+    "दिल्ली विकास प्राधिकरण": ["dda", "डीडीए"],
+    "प्रेस सूचना ब्यूरो": ["pib", "पीआईबी"],
     "प्रथम सूचना रिपोर्ट": ["fir", "एफआईआर"],
-    "भारत संचार निगम लिमिटेड": ["bsnl", "बीएसएनएल"],
-    "दिल्ली मेट्रो रेल कॉर्पोरेशन": ["dmrc", "डीएमआरसी"],
-    "आईआरसीटीसी": ["irctc"],
-    "अखिल भारतीय आयुर्विज्ञान संस्थान": ["aiims", "एम्स"],
-    "नेशनल पेमेंट्स कॉर्पोरेशन ऑफ़ इंडिया": ["npci", "एनपीसीआई"],
-    "रिज़र्व बैंक ऑफ़ इंडिया": ["rbi", "आरबीआई"],
+    # Banking & Financial
     "स्टेट बैंक ऑफ़ इंडिया": ["sbi", "एसबीआई"],
     "पंजाब नेशनल बैंक": ["pnb", "पीएनबी"],
+    "एचडीएफसी बैंक": ["hdfc", "एचडीएफसी"],
+    "आईसीआईसीआई बैंक": ["icici", "आईसीआईसीआई"],
+    "बैंक ऑफ़ बड़ौदा": ["bob", "बीओबी"],
+    "कोटक महिंद्रा बैंक": ["kotak", "कोटक"],
+    "एक्सिस बैंक": ["axis", "एक्सिस"],
+    "केनरा बैंक": ["canara", "केनरा"],
+    "नेशनल पेमेंट्स कॉर्पोरेशन ऑफ़ इंडिया": ["npci", "एनपीसीआई"],
+    "रिज़र्व बैंक ऑफ़ इंडिया": ["rbi", "आरबीआई"],
+    "पेटीएम पेमेंट्स बैंक": ["paytm", "पेटीएम"],
+    "फोनपे": ["phonepe", "phone pe"],
+    "गूगल पे": ["google pay", "gpay", "जीपे"],
+    "भारतपे": ["bharatpe", "bharat pe"],
+    "मुथूट फाइनेंस": ["muthoot", "मुथूट"],
+    "बजाज फिनसर्व": ["bajaj finserv", "बजाज"],
+    # Healthcare
+    "अखिल भारतीय आयुर्विज्ञान संस्थान": ["aiims", "एम्स"],
+    "अपोलो हॉस्पिटल्स": ["apollo", "अपोलो"],
+    "फोर्टिस हेल्थकेयर": ["fortis", "फोर्टिस"],
+    "मेदांता द मेडिसिटी": ["medanta", "मेदांता"],
+    "मैक्स सुपर स्पेशलिटी": ["max", "मैक्स"],
+    "नेशनल हेल्थ अथॉरिटी": ["nha", "एनएचए", "आयुष्मान भारत"],
+    # Travel & Telecom
+    "भारत संचार निगम लिमिटेड": ["bsnl", "बीएसएनएल"],
+    "रिलायंस जियो": ["jio", "जियो"],
+    "भारती एयरटेल": ["airtel", "एयरटेल"],
+    "वोडाफोन आइडिया": ["vi", "वीआई", "vodafone"],
+    "टाटा कंसल्टेंसी सर्विसेज": ["tcs", "टीसीएस"],
+    "दिल्ली मेट्रो रेल कॉर्पोरेशन": ["dmrc", "डीएमआरसी"],
+    "आईआरसीटीसी": ["irctc"],
+    "इंडिगो एयरलाइंस": ["indigo", "इंडिगो"],
+    "स्पाइसजेट": ["spicejet"],
+    "ओला कैब्स": ["ola", "ओला"],
+    "उबर इंडिया": ["uber", "उबर"],
+    "इंद्रप्रस्थ गैस लिमिटेड": ["igl", "आईजीएल"],
+    "टाटा वनएमजी": ["1mg", "tata 1mg", "वनएमजी"],
+    # Sports & Legal
+    "भारतीय क्रिकेट कंट्रोल बोर्ड": ["bcci", "बीसीसीआई"],
+    "इंडियन प्रीमियर लीग": ["ipl", "आईपीएल"],
+    "सुप्रीम कोर्ट ऑफ़ इंडिया": ["supreme court", "सुप्रीम कोर्ट"],
+    "दिल्ली हाईकोर्ट": ["high court", "हाईकोर्ट"],
+}
+
+NUMBER_VARIANTS: dict[str, list[str]] = {
+    "डेढ़ लाख": ["1.5 लाख", "1.5 lakh", "एक लाख पचास हज़ार", "एक दशमलव पाँच लाख"],
+    "ढाई लाख": ["2.5 लाख", "2.5 lakh", "दो लाख पचास हज़ार", "दो दशमलव पाँच लाख"],
+    "सवा लाख": ["1.25 लाख", "एक लाख पच्चीस हज़ार"],
+    "पौने दो लाख": ["1.75 लाख", "एक लाख पचहत्तर हज़ार"],
+    "पौने तीन लाख": ["2.75 लाख", "दो लाख पचहत्तर हज़ार"],
+    "साढ़े तीन लाख": ["3.5 लाख", "तीन लाख पचास हज़ार"],
+    "साढ़े चार लाख": ["4.5 लाख", "चार लाख पचास हज़ार"],
+    "डेढ़ करोड़": ["1.5 करोड़", "एक करोड़ पचास लाख"],
+    "ढाई करोड़": ["2.5 करोड़", "दो करोड़ पचास लाख"],
+    "डेढ़ हज़ार": ["1500", "एक हज़ार पाँच सौ"],
+    "ढाई हज़ार": ["2500", "दो हज़ार पाँच सौ"],
 }
 
 
 def key_hit(group: str, transcript: str, fuzzy: int | None = None) -> bool:
     """Check if any spelling variant in group ('alt1|alt2|...') appears in transcript.
-    Automatically expands known Indian organization names into their common acronyms.
+    Automatically expands known Indian organization names into their common acronyms,
+    extracts parenthetical names (e.g. '(आईआईटी)'), and resolves spoken number variants.
     """
     dg_raw = digits_only(transcript)
     tn_raw = nosp(norm(transcript))
@@ -62,14 +119,33 @@ def key_hit(group: str, transcript: str, fuzzy: int | None = None) -> bool:
     tn_dev = nosp(norm(trans_dev))
     dg_dev = digits_only(trans_dev)
 
-    # Collect all explicit alternatives and their automatic acronym expansions
+    # Collect all explicit alternatives and their automatic expansions
     variants = []
     for raw_alt in group.split("|"):
         alt_clean = raw_alt.strip()
-        if alt_clean:
-            variants.append(alt_clean)
-            if alt_clean in ORGANIZATION_ACRONYMS:
-                variants.extend(ORGANIZATION_ACRONYMS[alt_clean])
+        if not alt_clean:
+            continue
+        variants.append(alt_clean)
+
+        # 1. Base name without parenthetical annotations
+        base_clean = re.sub(r"\(.*?\)", "", alt_clean).strip()
+        if base_clean and base_clean != alt_clean:
+            variants.append(base_clean)
+
+        # 2. Extract acronyms/names inside parentheses e.g. '(एम्स)' -> 'एम्स'
+        for ins in re.findall(r"\((.*?)\)", alt_clean):
+            if ins.strip():
+                variants.append(ins.strip())
+
+        # 3. Automatic acronyms & aliases for institutions
+        for k in (alt_clean, base_clean):
+            if k in ORGANIZATION_ACRONYMS:
+                variants.extend(ORGANIZATION_ACRONYMS[k])
+
+        # 4. Spoken number & fractional variants
+        for num_k, num_vars in NUMBER_VARIANTS.items():
+            if num_k in alt_clean or num_k in base_clean:
+                variants.extend(num_vars)
 
     for a in variants:
         digits_a = re.sub(r"\D", "", a)
