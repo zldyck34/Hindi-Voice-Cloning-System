@@ -72,8 +72,9 @@ def main(argv: list[str] | None = None) -> int:
     p_text.add_argument("--out", default="data/sentences.jsonl", help="Output JSONL filepath")
     p_text.add_argument("--samples", type=int, default=11500, help="Number of samples to generate (default: 11,500 ~ 60 hours)")
     p_text.add_argument("--workers", type=int, default=8, help="Number of concurrent generation threads")
-    p_text.add_argument("--model", default="qwen/qwen-2.5-72b-instruct", help="OpenRouter LLM model")
-    p_text.add_argument("--api-key", help="OpenRouter API key (or set OPENROUTER_API_KEY env var)")
+    p_text.add_argument("--model", default="qwen/qwen-2.5-72b-instruct", help="LLM model (e.g. meta-llama/llama-3.3-70b-instruct:free, llama-3.3-70b-versatile)")
+    p_text.add_argument("--base-url", default="https://openrouter.ai/api/v1", help="OpenAI-compatible API base URL (e.g. https://api.groq.com/openai/v1)")
+    p_text.add_argument("--api-key", help="API key (or set OPENROUTER_API_KEY / GROQ_API_KEY env var)")
 
     args = parser.parse_args(argv)
 
@@ -137,12 +138,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "generate-text":
         from .text_generation import generate_corpus
         import os
-        api_key = args.api_key or os.getenv("OPENROUTER_API_KEY")
+        api_key = args.api_key or os.getenv("OPENROUTER_API_KEY") or os.getenv("GROQ_API_KEY")
         generate_corpus(
             output_path=args.out,
             num_samples=args.samples,
             max_workers=args.workers,
             api_key=api_key,
+            base_url=args.base_url,
             model=args.model,
         )
         return 0
