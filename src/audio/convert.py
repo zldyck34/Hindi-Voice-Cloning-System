@@ -101,7 +101,8 @@ def read_audio(path: str | Path) -> Tuple[np.ndarray, int]:
 def write_wav16(path: str | Path, y: np.ndarray, sr: int = 24000) -> None:
     """Save 1D float array as mono 16-bit PCM WAV at sr Hz."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    y_clipped = np.clip(np.asarray(y, dtype=np.float32), -1.0, 1.0)
+    y_arr = np.asarray(y, dtype=np.float32)
+    y_clipped = np.clip(y_arr, -1.0, 1.0, out=y_arr if y_arr.flags.writeable else None)
     sf.write(str(path), y_clipped, sr, subtype="PCM_16")
 
 

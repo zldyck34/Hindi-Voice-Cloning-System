@@ -159,6 +159,7 @@ def run_pipeline(
         # Keep single clips directly
         dataset_audio = dataset_dir / "audio"
         dataset_audio.mkdir(parents=True, exist_ok=True)
+        import os
         import shutil
 
         final_records = []
@@ -166,7 +167,12 @@ def run_pipeline(
             src_audio = synth_dir / r["audio"]
             dst_audio = dataset_audio / Path(r["audio"]).name
             if src_audio.exists():
-                shutil.copy2(src_audio, dst_audio)
+                try:
+                    if dst_audio.exists():
+                        dst_audio.unlink()
+                    os.link(src_audio, dst_audio)
+                except Exception:
+                    shutil.copy2(src_audio, dst_audio)
             r_copy = dict(r)
             r_copy["audio"] = f"audio/{dst_audio.name}"
             final_records.append(r_copy)

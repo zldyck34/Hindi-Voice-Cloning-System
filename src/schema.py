@@ -180,12 +180,23 @@ def validate_record(
 
     if not rec["sentences"]:
         bad("no sentences")
+    last_sent_end = 0.0
     for s in rec["sentences"]:
         for msg in text_issues(s.get("hi_text", "")):
             bad(msg)
         if stage == "final":
-            if s.get("hi_start") is None or s.get("hi_end") is None:
+            h_s = s.get("hi_start")
+            h_e = s.get("hi_end")
+            if h_s is None or h_e is None:
                 bad("sentence timing missing (run the alignment stage)")
+            else:
+                if h_s < 0 or h_e < h_s:
+                    bad(f"sentence timing invalid: [{h_s}, {h_e}]")
+                elif h_s < last_sent_end - 0.05:
+                    bad(f"sentence starts at {h_s} before previous sentence ended at {last_sent_end}")
+                if rec.get("duration") and h_e > rec["duration"] + 0.05:
+                    bad(f"sentence ends at {h_e} after clip duration {rec['duration']}")
+                last_sent_end = h_e
             if not s.get("en_text", "").strip():
                 bad("en_text missing (run the translation stage)")
 
@@ -229,4 +240,6 @@ def validate_manifest(
             seen.add(rid)
         issues += validate_record(r, audio_root, stage, min_sec=min_sec, max_sec=max_sec, **kw)
     hours = sum(float(r.get("duration", 0.0)) for r in recs) / 3600.0
+    if hours > 200.0:
+        issues.append(f"total hours {hours:.2f} exceeds 200.0h competition ceiling")
     return {"records": len(recs), "hours": round(hours, 4), "issues": issues}

@@ -5,7 +5,7 @@ import re
 
 SENTENCE_FINAL = ("।", "?", "!", ".", "॥")
 _DIGIT = re.compile(r"[0-9०-९]")
-_LATIN = re.compile(r"[A-Za-z]")
+_LATIN = re.compile(r"[A-Za-z\u00C0-\u024F]")
 
 
 def text_issues(text: str) -> list[str]:

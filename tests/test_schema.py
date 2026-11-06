@@ -97,3 +97,40 @@ def test_min_sec_duration_validation(tmp_path: Path):
     # With min_sec=10.0, short clip fails
     issues = validate_record(rec_short, tmp_path, min_sec=10.0)
     assert any("minimum required is 10.0s" in iss for iss in issues)
+
+
+def test_accented_latin_characters():
+    # Accented Latin characters (café, résumé) must be rejected
+    assert any("Latin" in m for m in text_issues("मैं café जा रहा हूँ।"))
+    assert any("Latin" in m for m in text_issues("उसका résumé अच्छा है।"))
+
+
+def test_manifest_200h_ceiling(tmp_path: Path):
+    from meeseks.schema import write_jsonl
+    p = tmp_path / "manifest.jsonl"
+    recs = [
+        {"id": f"r{i}", "duration": 3600.0, "audio": "a.wav", "speaker_id": "s", "source": {"corpus": "c", "source_file": "a", "start": 0, "end": 3600, "synthetic": False}, "sentences": [{"hi_text": "नमस्ते।"}], "hi_words": [], "translation_method": "t"}
+        for i in range(201)
+    ]
+    write_jsonl(p, recs)
+    report = validate_manifest(p, audio_root=tmp_path)
+    assert any("exceeds 200.0h" in iss for iss in report["issues"])
+
+
+def test_sentence_intervals_monotonicity(tmp_path: Path):
+    rec = make_record(tmp_path, dur=5.0)
+    rec["sentences"] = [
+        {"hi_text": "पहला वाक्य।", "hi_start": 2.0, "hi_end": 1.0, "en_text": "First sentence."},
+    ]
+    rec["hi_words"] = [{"w": "पहला", "start": 0.1, "end": 0.5}]
+    issues = validate_record(rec, tmp_path, stage="final")
+    assert any("sentence timing invalid" in iss for iss in issues)
+
+    # Overlapping sentences
+    rec["sentences"] = [
+        {"hi_text": "पहला वाक्य।", "hi_start": 0.5, "hi_end": 2.0, "en_text": "First sentence."},
+        {"hi_text": "दूसरा वाक्य।", "hi_start": 1.5, "hi_end": 3.5, "en_text": "Second sentence."},
+    ]
+    issues2 = validate_record(rec, tmp_path, stage="final")
+    assert any("before previous sentence ended" in iss for iss in issues2)
+

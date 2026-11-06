@@ -28,41 +28,65 @@ def get_wavlm(device: str | None = None):
     return _CACHED_EXTRACTOR, _CACHED_MODEL, _CACHED_DEVICE
 
 
+_REF_EMBED_CACHE: dict[str, Any] = {}
+
+
+def compute_embedding(
+    audio: np.ndarray,
+    sr: int = 24000,
+    device: str | None = None,
+) -> Any:
+    """Extract WavLM speaker embedding tensor from an audio array."""
+    import torch
+    feature_extractor, model, dev = get_wavlm(device)
+    if sr != 16000:
+        from ..audio.convert import resample
+        a = resample(audio, sr, 16000)
+    else:
+        a = audio
+
+    inputs = feature_extractor(a, sampling_rate=16000, return_tensors="pt")
+    inputs = {k: v.to(dev) for k, v in inputs.items()}
+    with torch.inference_mode():
+        emb = model(**inputs).embeddings
+    return emb
+
+
 def check_speaker_similarity(
     audio1: np.ndarray,
-    audio2: np.ndarray,
+    audio2: np.ndarray | None = None,
     sr: int = 24000,
     threshold: float | None = None,
     device: str | None = None,
+    ref_path: str | None = None,
 ) -> tuple[bool, float]:
     """Compare speaker similarity using WavLM embeddings if threshold is configured.
     
     If threshold is None, the check is skipped and returns (True, 1.0).
+    Can compare against an in-memory array `audio2` or a cached reference audio path `ref_path`.
     """
     if threshold is None or threshold <= 0.0:
         return True, 1.0
 
     import torch
 
-    feature_extractor, model, dev = get_wavlm(device)
+    _, _, dev = get_wavlm(device)
+    emb1 = compute_embedding(audio1, sr=sr, device=dev)
 
-    # Resample to 16 kHz if needed
-    if sr != 16000:
-        from ..audio.convert import resample
-        a1 = resample(audio1, sr, 16000)
-        a2 = resample(audio2, sr, 16000)
+    if ref_path is not None:
+        if ref_path not in _REF_EMBED_CACHE:
+            if audio2 is not None:
+                _REF_EMBED_CACHE[ref_path] = compute_embedding(audio2, sr=sr, device=dev)
+            else:
+                from ..audio.convert import read_audio
+                y_ref, s_ref = read_audio(ref_path)
+                _REF_EMBED_CACHE[ref_path] = compute_embedding(y_ref, sr=s_ref, device=dev)
+        emb2 = _REF_EMBED_CACHE[ref_path]
+    elif audio2 is not None:
+        emb2 = compute_embedding(audio2, sr=sr, device=dev)
     else:
-        a1, a2 = audio1, audio2
+        return True, 1.0
 
-    inputs1 = feature_extractor(a1, sampling_rate=16000, return_tensors="pt")
-    inputs2 = feature_extractor(a2, sampling_rate=16000, return_tensors="pt")
-    inputs1 = {k: v.to(dev) for k, v in inputs1.items()}
-    inputs2 = {k: v.to(dev) for k, v in inputs2.items()}
-
-    with torch.inference_mode():
-        emb1 = model(**inputs1).embeddings
-        emb2 = model(**inputs2).embeddings
-        sim = torch.cosine_similarity(emb1, emb2).item()
-
+    sim = torch.cosine_similarity(emb1, emb2).item()
     keep = sim >= threshold
     return keep, float(sim)

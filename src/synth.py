@@ -65,7 +65,9 @@ def run_synthesis(
     if cfg.save_rejected:
         rej_dir.mkdir(parents=True, exist_ok=True)
 
-    done_ids = {r["id"] for r in read_jsonl(manifest_p)}
+    existing_records = read_jsonl(manifest_p)
+    done_ids = {r["id"] for r in existing_records if "id" in r}
+    accumulated_dur = sum(float(r.get("duration", 0.0)) for r in existing_records)
 
     pairs = assign_voices(sentences, refs, per_sentence=per_sentence, balance_by=balance_by, seed=cfg.seed_base)
 
@@ -89,17 +91,20 @@ def run_synthesis(
     }
 
     max_hours_sec = cfg.max_hours * 3600.0 * 0.98  # Stop at 98% of max_hours
-    existing_records = read_jsonl(manifest_p)
-    accumulated_dur = sum(float(r.get("duration", 0.0)) for r in existing_records)
 
     tts_info = synth.info() if hasattr(synth, "info") else {"name": getattr(synth, "name", "unknown")}
 
     # Pre-cache reference voice clone prompts if supported (massive GPU time saver)
     if hasattr(synth, "precache_prompts"):
-        unique_refs = list({v.id: v for _, v in pairs}.values())
-        if progress:
-            progress(f"Pre-caching voice clone prompts for {len(unique_refs)} distinct references...")
-        synth.precache_prompts(unique_refs)
+        pending_pairs = [
+            p for p in pairs
+            if f"rec-{(p[0].id if hasattr(p[0], 'id') else p[0]['id'])}-{p[1].id}" not in done_ids
+        ]
+        unique_refs = list({v.id: v for _, v in pending_pairs}.values())
+        if unique_refs:
+            if progress:
+                progress(f"Pre-caching voice clone prompts for {len(unique_refs)} distinct references...")
+            synth.precache_prompts(unique_refs)
 
     # Attempt log buffer to minimize filesystem open/close thrashing
     attempt_buffer: list[dict[str, Any]] = []
@@ -192,9 +197,8 @@ def run_synthesis(
 
                 # 6. Optional WavLM speaker similarity check
                 if keep and cfg.min_speaker_similarity is not None:
-                    ref_y, ref_sr = read_audio(voice.file)
                     spk_ok, spk_sim = check_speaker_similarity(
-                        y, ref_y, sr=cfg.sample_rate, threshold=cfg.min_speaker_similarity
+                        y, sr=cfg.sample_rate, threshold=cfg.min_speaker_similarity, ref_path=voice.file
                     )
                     if not spk_ok:
                         keep = False
@@ -250,7 +254,6 @@ def run_synthesis(
                 stats["kept"] += 1
                 stats["first_try"] += attempt == 0
                 stats["total_audio_sec"] += dur
-                flush_attempts()
                 kept = True
                 break
             else:
@@ -260,7 +263,6 @@ def run_synthesis(
                     write_wav16(out / rej_rel, y, cfg.sample_rate)
 
         if not kept:
-            flush_attempts()
             write_jsonl(
                 failed_p,
                 [{"id": rec_id, "sentence_id": s_id, "voice_id": voice.id, "text": s_text}],
@@ -270,14 +272,6 @@ def run_synthesis(
 
         if progress and n % 5 == 0:
             progress(f"{n}/{len(pairs)} pairs | kept {stats['kept']} | failed {stats['failed']} | audio {accumulated_dur/3600:.2f}h")
-
-        if n % 100 == 0:
-            try:
-                import torch
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-            except Exception:
-                pass
 
     flush_attempts()
     done_total = stats["kept"] + stats["failed"]

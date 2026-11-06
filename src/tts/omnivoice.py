@@ -80,7 +80,12 @@ class OmniVoiceSynthesizer(Synthesizer):
         prompt_disk_path = wav_path.parent / "prompts" / f"{wav_path.stem}.pt"
         if prompt_disk_path.exists():
             try:
-                prompt = VoiceClonePrompt.load(str(prompt_disk_path))
+                try:
+                    prompt = VoiceClonePrompt.load(str(prompt_disk_path), map_location=self.device)
+                except TypeError:
+                    prompt = VoiceClonePrompt.load(str(prompt_disk_path))
+                if hasattr(prompt, "to") and callable(prompt.to):
+                    prompt = prompt.to(self.device)
                 self._prompt_cache[cache_key] = prompt
                 return prompt
             except Exception:

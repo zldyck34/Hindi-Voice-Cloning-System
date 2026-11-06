@@ -280,3 +280,73 @@ def test_currency_and_english_units_whisper_normalization():
     assert key_hit("साढ़े पांच बजे", "गाड़ी 5:30 बजे आएगी")
 
 
+def test_critical_keys_never_forgiven():
+    # 1. Wrong numerical amount: said 5 lakh instead of 3 lakh
+    target = "खाते में तीन लाख रुपये जमा हुए हैं।"
+    keys = ["तीन लाख रुपये"]
+    hyp = "खाते में पांच लाख रुपये जमा हुए हैं।"
+    chk = check_clip(target, keys, hyp)
+    assert chk["all_keys"] is False
+    assert chk["cer"] <= 0.20  # Low CER because only one word differed
+    keep, reason = decide(chk)
+    assert keep is False
+    assert "critical key span missed" in reason
+
+    # 2. Dropped negation: sentence polarity inverted
+    target2 = "मैं आज कार्यालय नहीं आऊंगा।"
+    keys2 = ["नहीं", "कार्यालय"]
+    hyp2 = "मैं आज कार्यालय आऊंगा।"
+    chk2 = check_clip(target2, keys2, hyp2)
+    assert chk2["all_keys"] is False
+    assert chk2["cer"] <= 0.20
+    keep2, reason2 = decide(chk2)
+    assert keep2 is False
+    assert "critical key span missed" in reason2
+
+
+def test_garbled_audio_rejected_even_if_keys_found():
+    # All keys present, but audio is heavily hallucinated/garbled (CER > 0.35)
+    target = "एचडीएफसी बैंक में खाता खोलना है।"
+    keys = ["एचडीएफसी बैंक"]
+    hyp = "एचडीएफसी बैंक में बहुत सारी अजीब बकवास और लंबी निरर्थक आवाज़ें शामिल हैं।"
+    chk = check_clip(target, keys, hyp)
+    assert chk["all_keys"] is True
+    assert chk["cer"] > 0.35
+    keep, reason = decide(chk)
+    assert keep is False
+    assert "garbled/hallucination" in reason
+
+
+def test_short_word_boundary_no_collision():
+    # Short words (<=3 chars) should not match as substrings within unrelated words
+    assert not key_hit("कम", "कुल रकम पचास हज़ार है।")
+    assert not key_hit("दो", "आज दोपहर में बैठक है।")
+    assert not key_hit("दस", "दरवाजे पर दस्तक हुई।")
+
+    # But should match when present as independent word
+    assert key_hit("कम", "यह बहुत कम कीमत है।")
+    assert key_hit("दो", "मुझे दो टिकट चाहिए।")
+    assert key_hit("दस", "दस मिनट प्रतीक्षा करें।")
+
+
+def test_no_digit_leak_in_phone_numbers():
+    # "5 तारीख" should not match phone numbers containing digit 5
+    assert not key_hit("5 तारीख", "मेरा फ़ोन नंबर 9876543210 है।")
+    assert key_hit("5 तारीख", "यह घटना 5 तारीख को हुई थी।")
+
+
+def test_comma_decimal_normalization():
+    res = normalize_whisper_to_devanagari("कुल 1,50,000.50 रुपये का भुगतान हुआ।")
+    assert "एक लाख पचास हज़ार" in res
+    assert "दशमलव पाँच शून्य" in res
+    assert "रुपये" in res
+
+
+def test_pronoun_tera_preserved():
+    # Pronoun तेरा must not be corrupted to तेरह (13)
+    res = normalize_whisper_to_devanagari("तेरा क्या नाम है?")
+    assert "तेरा" in res
+    assert "तेरह" not in res
+
+
+
