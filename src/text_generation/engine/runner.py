@@ -164,8 +164,8 @@ def generate_single_sample(
             seen_hashes.add(get_text_hash(text))
         is_llm = False
 
-    # Comprehensive entity key spans for downstream Whisper QA audit
-    keys = [spec["org"]]
+    # Comprehensive entity key spans for downstream Whisper QA audit (strictly verbatim in text)
+    keys = [spec["org"]] if spec["org"] in text else []
     for k in [
         "pnr_num", "train_no", "otp_num", "account_num", "pincode", "uan_num",
         "meter_num", "case_num", "amount", "final_amount", "trap_amount",
@@ -173,7 +173,7 @@ def generate_single_sample(
         "name", "name2", "amount2", "pnr_num2", "otp_num2",
         "date_str", "time_str", "day", "city", "dest_city", "repair_cue"
     ]:
-        if k in spec and spec[k] not in keys:
+        if k in spec and spec[k] not in keys and spec[k] in text:
             keys.append(spec[k])
 
     return {
