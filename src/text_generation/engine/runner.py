@@ -36,17 +36,26 @@ class KeyPool:
             return self.clients[self.current_idx]
 
     def rotate_or_backoff(self, err_msg: str) -> None:
-        """Rotates to next key if multiple exist, or pauses with countdown if single key is rate-limited."""
+        """Rotates to next key if multiple exist, or pauses with countdown if all keys are rate-limited."""
         with self.lock:
             if len(self.clients) > 1:
                 prev = self.current_idx
                 self.current_idx = (self.current_idx + 1) % len(self.clients)
-                sys.stdout.write(f"\n[Key Rotation] Key #{prev + 1} hit rate limit. Switched to Key #{self.current_idx + 1}/{len(self.clients)}.\n")
+                sys.stdout.write(f"\n[Key Rotation] Key #{prev + 1} hit rate limit. Switched to Key #{self.current_idx + 1} of {len(self.clients)}.\n")
                 sys.stdout.flush()
+
+                # If we just cycled back to the start, pause briefly for free tier per-minute quotas to reset
+                if self.current_idx == 0:
+                    sys.stdout.write(
+                        f"\n>>> [Notice] All {len(self.clients)} keys have been rotated through! Pausing 15s for free quotas to reset...\n"
+                        f">>> (If you want to add Key #{len(self.clients) + 1} & #{len(self.clients) + 2}, press Ctrl+C, add them to your command, and re-run to resume instantly!)\n\n"
+                    )
+                    sys.stdout.flush()
+                    time.sleep(15)
                 return
 
         # Single key rate-limit backoff
-        sys.stdout.write("\n[OpenRouter Free Tier Limit] Pausing 15s for rate-limit cooldown... (You can also Ctrl+C and resume anytime with another account)\n")
+        sys.stdout.write("\n[OpenRouter Free Limit] Key #1 rate-limited. Pausing 15s to reset quota... (Press Ctrl+C to add more accounts anytime)\n")
         sys.stdout.flush()
         time.sleep(15)
 
