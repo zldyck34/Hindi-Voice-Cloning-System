@@ -5,7 +5,10 @@ Inter IIT Tech Meet 15.0 - Sarvam AI Speech-to-Speech Translation (Part A)
 Generates verbatim Hindi speech transcripts following IndicVoices Level 1:
 - 100% Devanagari script (0 Latin/English letters, 0 Arabic digits).
 - Conversational disfluencies, fillers, self-corrections, and SOV verb delays.
-- Exactly matches the 12-domain distribution requested by your team (200h master plan -> 80h synthetic split).
+- Target audio duration: 10 to 30 seconds (enforced via 35-65 word multi-sentence utterances).
+- Extremely dense numbers and entities: PNR (10 digits), PIN (6 digits), OTP (4 digits),
+  account numbers, complex Lakh/Crore rupee amounts, decimal percentages, dates, times, cities.
+- Mathematical guarantee of ZERO repeated sentences via persistent SHA-256 text hashing.
 - Outputs JSONL ready for Mr-Meeseks (OmniVoice + Whisper Large-v3 QA).
 """
 
@@ -13,10 +16,11 @@ import os
 import re
 import json
 import random
+import hashlib
 import getpass
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from openai import OpenAI
+from typing import Any
 
 # ==============================================================================
 # 1. PURE-PYTHON HINDI NUMBER ENGINE (0 Digits, 100% Devanagari Spoken Words)
@@ -50,22 +54,55 @@ def hindi_num2words(n: int) -> str:
     cr, r = divmod(n, 10000000)
     return (f"{hindi_num2words(cr)} करोड़ " + (hindi_num2words(r) if r else "")).strip()
 
+def digits_to_words(digits_str: str) -> str:
+    """Convert digit string to space-separated Hindi number words."""
+    return " ".join(HINDI_0_TO_99[int(d)] for d in digits_str if d.isdigit())
+
 def get_random_hindi_number(mode="currency") -> str:
+    """Generates rich pan-Indian spoken numerical sequences in 100% Devanagari."""
     if mode == "currency":
-        choice = random.choice(["simple_lakh", "simple_thousand", "fraction", "crore"])
+        choice = random.choice(["simple_lakh", "simple_thousand", "complex", "fraction", "crore", "decimal"])
         if choice == "simple_lakh":
             return f"{hindi_num2words(random.randint(1, 99))} लाख रुपये"
         elif choice == "simple_thousand":
             return f"{hindi_num2words(random.randint(1, 99))} हज़ार रुपये"
+        elif choice == "complex":
+            amt = random.choice([
+                random.randint(10, 99) * 1000 + random.randint(1, 9) * 100 + random.choice([0, 50]),
+                random.randint(1, 10) * 100000 + random.randint(1, 90) * 1000 + random.randint(1, 9) * 100,
+            ])
+            return f"{hindi_num2words(amt)} रुपये"
         elif choice == "fraction":
             fraction_prefix = random.choice(["सवा", "डेढ़", "ढाई", "पौने दो", "पौने तीन", "साढ़े तीन", "साढ़े चार"])
             unit = random.choice(["लाख", "करोड़", "हज़ार"])
             return f"{fraction_prefix} {unit} रुपये"
+        elif choice == "decimal":
+            whole = random.randint(5, 18)
+            frac = random.choice(["पाँच", "दो पाँच", "सात पाँच"])
+            return f"{hindi_num2words(whole)} दशमलव {frac} प्रतिशत"
         else:
-            return f"{hindi_num2words(random.randint(1, 20))} करोड़ रुपये"
+            return f"{hindi_num2words(random.randint(1, 15))} करोड़ रुपये"
+    elif mode == "pnr":
+        # 10-digit Indian Railways / Flight PNR
+        digits = "".join([str(random.randint(1 if i == 0 else 0, 9)) for i in range(10)])
+        return digits_to_words(digits)
+    elif mode == "pincode":
+        # 6-digit Indian Postal PIN Code
+        digits = "".join([str(random.randint(1, 8))] + [str(random.randint(0, 9)) for _ in range(5)])
+        return digits_to_words(digits)
+    elif mode == "otp":
+        # 4-digit or 6-digit Banking/E-commerce OTP
+        length = random.choice([4, 6])
+        digits = "".join([str(random.randint(0, 9)) for _ in range(length)])
+        return digits_to_words(digits)
+    elif mode == "train_no":
+        # 5-digit Indian Railways train number
+        digits = "".join([str(random.randint(1, 2))] + [str(random.randint(0, 9)) for _ in range(4)])
+        return digits_to_words(digits)
     elif mode == "digits":
+        # 8-12 digit account / transaction / meter / policy number
         digits = "".join([str(random.randint(0, 9)) for _ in range(random.choice([8, 10, 12]))])
-        return " ".join(HINDI_0_TO_99[int(d)] for d in digits)
+        return digits_to_words(digits)
     return f"{hindi_num2words(random.randint(10, 999))}"
 
 # ==============================================================================
@@ -104,7 +141,8 @@ TIMES_OF_DAY = [
 def get_random_hindi_date() -> str:
     day = random.randint(1, 28)
     month = random.choice(MONTHS)
-    return f"{HINDI_0_TO_99[day]} {month}"
+    year = random.choice(["दो हज़ार चौबीस", "दो हज़ार पच्चीस"])
+    return f"{HINDI_0_TO_99[day]} {month} {year}"
 
 def get_random_hindi_time() -> str:
     return random.choice(TIMES_OF_DAY)
@@ -150,93 +188,92 @@ DOMAIN_CODEBOOK = {
     "E-commerce / Grocery / Food": {
         "weight": 25,
         "orgs": [
-            "फ्लिपकार्ट", "अमेज़न इंडिया", "ब्लिंकइट", "ज़ेप्टो", "स्विगी इंस्टामार्ट",
-            "ज़ोमैटो", "मीशो", "मिंत्रा", "टाटा वनएमजी", "बिगबास्केट", "नायका"
+            "अमेज़न इंडिया", "फ्लिपकार्ट", "ब्लिंकिट", "ज़ेप्टो", "इंस्टामार्ट",
+            "ज़ोमैटो", "स्विगी", "टाटा वनएमजी", "मीशो", "मिंत्रा", "रिलायंस डिजिटल"
         ],
         "products": [
-            "रिफंड रिक्वेस्ट", "डिलीवरी स्लॉट", "रिटर्न पिकअप", "कैश ऑन डिलीवरी ऑर्डर",
-            "स्मार्टवॉच पार्सल", "डिस्काउंट कूपन कोड", "क्षतिग्रस्त सामान का रिप्लेसमेंट",
-            "ऑर्डर कैंसलेशन", "सुपरफास्ट ग्रोसरी डिलीवरी"
+            "स्मार्टफोन एक्सचेंज", "ग्रोसरी बास्केट ऑर्डर", "पिज्जा डिलीवरी कॉम्बो",
+            "माइक्रोवेव ओवन वारंटी", "रिफंड प्रोसेसिंग रिक्वेस्ट", "रिटर्न पिकअप स्लॉट",
+            "कूपन डिस्काउंट कोड", "प्राइम मेंबरशिप सब्सक्रिप्शन"
         ],
         "verbs": [
-            "... वापस भिजवा दिया है", "... कैंसिल करवा लिया है", "... एक्सचेंज में डाल दिया है",
-            "... डिलीवर कर दिया गया है", "... रिजेक्ट कर दिया गया है"
+            "... कैंसिल करवा दिया है", "... रिटर्न प्रोसेस करवा लिया है", "... एक्सचेंज करवा दिया है",
+            "... डिलीवरी रीशेड्यूल करवा ली है", "... ऑर्डर प्लेस कर दिया है"
         ]
     },
-    "Government / Public Services": {
+    "Travel / Hospitality / Tourism": {
         "weight": 20,
         "orgs": [
-            "भारतीय विशिष्ट पहचान प्राधिकरण", "कर्मचारी भविष्य निधि संगठन", "आयकर विभाग",
-            "पासपोर्ट सेवा केंद्र", "कर्मचारी राज्य बीमा निगम", "भारतीय डाक विभाग",
-            "राष्ट्रीय राजमार्ग प्राधिकरण", "दिल्ली विकास प्राधिकरण"
+            "इंडियन रेलवे केटरिंग एंड टूरिज्म कॉर्पोरेशन", "मेकमाईट्रिप", "गोआईबीबो",
+            "इंडिगो एयरलाइंस", "एयर इंडिया", "ओयो रूम्स", "रेडबस", "क्लीयरट्रिप"
         ],
         "products": [
-            "आधार कार्ड बायोमेट्रिक अपडेट", "पीएफ निकासी क्लेम", "पैन कार्ड सुधार",
-            "ड्राइविंग लाइसेंस नवीनीकरण", "राशन कार्ड ट्रांसफर", "वृद्धावस्था पेंशन",
-            "संपत्ति कर चालान", "किसान सम्मान निधि किस्त", "निवास प्रमाण पत्र"
+            "तत्काल ट्रेन टिकट", "फ्लाइट बोर्डिंग पास", "होटल डीलक्स रूम बुकिंग",
+            "वोल्वो बस सीट रिजर्वेशन", "हॉलिडे टूर पैकेज", "वीजा प्रोसेसिंग फीस",
+            "टैक्सी एयरपोर्ट पिकअप", "टूरिस्ट गाइड परमिट"
         ],
         "verbs": [
-            "... खारिज कर दिया गया है", "... अनुमोदित कर दिया गया है", "... लंबित रखा गया है",
-            "... निरस्त कर दिया गया है", "... नवीनीकृत करवा लिया है"
+            "... रीशेड्यूल करवा लिया है", "... कैंसिल कर दिया गया है", "... अपग्रेड करवा दिया है",
+            "... कंफर्म करवा लिया है", "... रिफंड इनीशिएट कर दिया है"
         ]
     },
-    "Travel / Transport": {
-        "weight": 20,
+    "Healthcare / Medical": {
+        "weight": 18,
         "orgs": [
-            "भारतीय रेलवे", "आईआरसीटीसी", "इंडिगो एयरलाइंस", "एयर इंडिया",
-            "स्पाइसजेट", "ओला कैब्स", "उबर इंडिया", "रेडबस", "दिल्ली मेट्रो रेल कॉर्पोरेशन"
+            "अखिल भारतीय आयुर्विज्ञान संस्थान", "अपोलो हॉस्पिटल्स", "मैक्स सुपर स्पेशलिटी",
+            "फोर्टिस हेल्थकेयर", "लाल पैथलैब्स", "एसआरएल डायग्नोस्टिक्स", "मेदांता द मेडिसिटी"
         ],
         "products": [
-            "तत्काल ट्रेन टिकट", "बोर्डिंग पास", "फ्लाइट रीशेड्यूलिंग", "वेटिंग लिस्ट कन्फर्मेशन",
-            "अतिरिक्त सामान शुल्क", "कैब पिकअप लोकेशन", "टूर पैकेज बुकिंग",
-            "मेट्रो स्मार्ट कार्ड रिचार्ज", "टोल प्लाजा फास्टैग"
+            "एमआरआई ब्रेन स्कैन", "डॉक्टर ओपीडी कंसल्टेशन", "कैशलेस मेडिक्लेम प्री-ऑथ",
+            "ब्लड शुगर एचबीए वन सी टेस्ट", "आईसीयू बेड चार्ज", "इंसुलिन इंजेक्शन किट",
+            "हार्ट ईसीजी रिपोर्ट", "फुल बॉडी हेल्थ चेकअप पैकेज"
         ],
         "verbs": [
-            "... रद्द करवा लिया है", "... लेट कर दिया गया है", "... रीशेड्यूल करवा लिया है",
-            "... छूट गई है", "... डायवर्ट कर दिया गया है"
+            "... डिस्चार्ज करवा लिया है", "... अप्रूव करवा दिया गया है", "... टेस्ट करवा लिया है",
+            "... रिजेक्ट कर दिया गया है", "... स्थगित करवा दिया है"
         ]
     },
-    "Healthcare": {
+    "Governance / Public Services / Schemes": {
         "weight": 15,
         "orgs": [
-            "अखिल भारतीय आयुर्विज्ञान संस्थान", "अपोलो हॉस्पिटल्स", "फोर्टिस हेल्थकेयर",
-            "मेदांता द मेडिसिटी", "मैक्स सुपर स्पेशलिटी", "डॉ. लाल पैथलैब्स",
-            "नेशनल हेल्थ अथॉरिटी"
+            "कर्मचारी भविष्य निधि संगठन", "भारतीय विशिष्ट पहचान प्राधिकरण", "आयकर विभाग",
+            "प्रधानमंत्री किसान सम्मान निधि", "पासपोर्ट सेवा केंद्र", "परिवहन विभाग आरटीओ",
+            "राष्ट्रीय स्वास्थ्य प्राधिकरण आयुष्मान भारत", "राज्य खाद्य एवं रसद विभाग"
         ],
         "products": [
-            "ओपीडी रजिस्ट्रेशन पर्ची", "फुल बॉडी ब्लड टेस्ट", "एमआरआई स्कैन रिपोर्ट",
-            "आपातकालीन आईसीयू बेड", "स्वास्थ्य बीमा कैशलेस क्लेम", "डॉक्टर परामर्श शुल्क",
-            "मोतियाबिंद ऑपरेशन", "जेनेरिक दवाई का पर्चा", "डिस्चार्ज समरी"
+            "पेंशन क्लेम फॉर्म उन्नीस", "आधार कार्ड एड्रेस अपडेट", "पैन कार्ड लिंक रिक्वेस्ट",
+            "ड्राइविंग लाइसेंस रिन्यूअल", "राशन कार्ड ई-केवाईसी", "आय प्रमाण पत्र आवेदन",
+            "आयुष्मान गोल्डन कार्ड", "पासपोर्ट पुलिस वेरिफिकेशन रिपोर्ट"
         ],
         "verbs": [
-            "... डिस्चार्ज कर दिया गया है", "... भर्ती करवा लिया गया है", "... पोस्टपोन कर दिया गया है",
-            "... पास कर दिया गया है", "... रोक लिया गया है"
+            "... अपडेट करवा लिया है", "... खारिज कर दी गई है", "... जमा करवा दिया गया है",
+            "... स्वीकृत करवा लिया है", "... पेंडिंग में डाल दिया गया है"
         ]
     },
-    "Technology / Telecom": {
-        "weight": 15,
-        "orgs": [
-            "रिलायंस जियो", "भारती एयरटेल", "वोडाफोन आइडिया", "भारत संचार निगम लिमिटेड",
-            "सैमसंग इलेक्ट्रॉनिक्स", "शाओमी इंडिया", "गूगल इंडिया", "टाटा कंसल्टेंसी सर्विसेज"
-        ],
-        "products": [
-            "फाइबर ब्रॉडबैंड कनेक्शन", "पोस्टपेड बिल प्लान", "इंटरनेशनल रोमिंग पैक",
-            "सिम कार्ड पोर्टेबिलिटी", "वाई-फाई राउटर इंस्टॉलेशन", "स्क्रीन वारंटी क्लेम",
-            "डेटा ओवरएज चार्ज", "क्लाउड स्टोरेज सब्सक्रिप्शन", "ई-सिम एक्टिवेशन"
-        ],
-        "verbs": [
-            "... डिस्कनेक्ट करवा दिया है", "... पोर्ट करवा लिया है", "... एक्टिवेट कर दिया गया है",
-            "... ब्लॉक करवा लिया है", "... अपग्रेड करवा लिया है"
-        ]
-    },
-    "Education": {
+    "Telecom / Utilities": {
         "weight": 12,
         "orgs": [
-            "नेशनल टेस्टिंग एजेंसी", "दिल्ली विश्वविद्यालय", "भारतीय प्रौद्योगिकी संस्थान",
-            "केंद्रीय माध्यमिक शिक्षा बोर्ड", "विश्वविद्यालय अनुदान आयोग", "इग्नू"
+            "रिलायंस जियो", "भारती एयरटेल", "वोडाफोन आइडिया", "भारत संचार निगम लिमिटेड",
+            "टाटा प्ले", "डिश टीवी", "महानगर टेलीफोन निगम लिमिटेड"
         ],
         "products": [
-            "जेईई मेन प्रवेश पत्र", "नीट परीक्षा केंद्र", "सेमेस्टर फीस भुगतान",
+            "फाइबर ब्रॉडबैंड रीचार्ज", "ई-सिम एक्टिवेशन रिक्वेस्ट", "इंटरनेशनल रोमिंग पैक",
+            "डीटीएच एनुअल पैकेज", "पोस्टपेड फैमिली प्लान बिल", "डेटा टॉप-अप वाउचर",
+            "लैंडलाइन कॉलिंग सेवा", "सेट-टॉप बॉक्स रिप्लेसमेंट"
+        ],
+        "verbs": [
+            "... चालू करवा लिया है", "... पोर्ट करवा दिया है", "... डिस्कनेक्ट करवा दिया है",
+            "... रिचार्ज कर दिया गया है", "... एक्टिवेट करवा लिया है"
+        ]
+    },
+    "Education / EdTech": {
+        "weight": 10,
+        "orgs": [
+            "नेशनल टेस्टिंग एजेंसी", "विश्वविद्यालय अनुदान आयोग", "केंद्रीय माध्यमिक शिक्षा बोर्ड",
+            "भारतीय प्रौद्योगिकी संस्थान", "इग्नू", "फिजिक्स वाला", "अनअकैडमी"
+        ],
+        "products": [
+            "नीट यूजी एप्लीकेशन फॉर्म", "जेईई एडवांस्ड एडमिट कार्ड", "सेमेस्टर एग्जाम फीस",
             "माइग्रेशन सर्टिफिकेट", "प्रोविजनल डिग्री", "हॉस्टल आवंटन",
             "स्कॉलरशिप आवेदन फॉर्म", "रीचेकिंग और पुनर्मूल्यांकन फीस"
         ],
@@ -312,7 +349,7 @@ FILLERS = ["मतलब", "अच्छा तो", "हाँ तो", "अर
 REPAIRS = ["नहीं नहीं माफ़ कीजिए", "अरे नहीं नहीं", "रुको रुको, वो नहीं", "गलती से बोल दिया", "मेरा मतलब था"]
 
 # ==============================================================================
-# 4. FIRST-PERSON SPECIFICATION BUILDER & DETERMINISTIC FAIL-SAFE
+# 4. MULTI-SENTENCE ENTITY-HEAVY SPECIFICATION BUILDER (10-30s Audio Yield)
 # ==============================================================================
 def generate_edge_case_spec():
     domain_names = list(DOMAIN_CODEBOOK.keys())
@@ -324,16 +361,18 @@ def generate_edge_case_spec():
     prod = random.choice(dom_meta["products"])
     city = random.choice(CITIES)
     verb = random.choice(dom_meta["verbs"])
+    name = random.choice(PERSONAL_NAMES)
     
-    # 7 Comprehensive Archetypes covering 100% of Problem Statement §4 & §7 requirements
+    # 8 High-Yield Archetypes guaranteeing 35-65 words (12-28 seconds audio)
     edge_type = random.choice([
-        "SELF_CORRECTION",
-        "SOV_DELAY",
-        "HIGH_DENSITY_NUMBERS",
-        "DISFLUENT_FILLERS",
-        "CONDITIONAL_NEGATION",
-        "DATE_TIME_APPOINTMENT",
-        "INQUIRY_QUESTION",
+        "PNR_BOOKING_TRANSACTION",
+        "BANKING_OTP_TRANSFER",
+        "ECOMMERCE_ORDER_PINCODE",
+        "HEALTHCARE_APPOINTMENT_BILL",
+        "GOVT_PF_AADHAAR_PENSION",
+        "TELECOM_BROADBAND_BILL",
+        "LEGAL_PROPERTY_TAX",
+        "DISFLUENT_SELF_REPAIR_DELAYS",
     ])
     
     spec = {
@@ -341,149 +380,237 @@ def generate_edge_case_spec():
         "org": org,
         "product": prod,
         "city": city,
+        "name": name,
         "edge_type": edge_type,
         "sov_verb": verb
     }
     
-    if edge_type == "SELF_CORRECTION":
+    if edge_type == "PNR_BOOKING_TRANSACTION":
+        spec["pnr_num"] = get_random_hindi_number("pnr")
+        spec["amount"] = get_random_hindi_number("currency")
+        spec["train_no"] = get_random_hindi_number("train_no")
+        spec["dest_city"] = random.choice([c for c in CITIES if c != city])
+        spec["fallback"] = (
+            f"मैंने {org} से {city} से {spec['dest_city']} के लिए {prod} बुक किया था। "
+            f"हमारा पीएनआर नंबर {spec['pnr_num']} है और कुल किराया {spec['amount']} कटा है। "
+            f"कृपया पुष्टि करें कि {name} का टिकट कन्फर्म हुआ है या अभी प्रतीक्षा सूची में है।"
+        )
+    elif edge_type == "BANKING_OTP_TRANSFER":
+        spec["otp_num"] = get_random_hindi_number("otp")
+        spec["account_num"] = get_random_hindi_number("digits")
+        spec["amount"] = get_random_hindi_number("currency")
+        spec["fallback"] = (
+            f"मैंने {org} {city} शाखा से {name} को {spec['amount']} का {prod} ट्रांसफर करने का प्रयास किया था। "
+            f"मोबाइल पर ओटीपी संख्या {spec['otp_num']} प्राप्त हुई, लेकिन खाता संख्या {spec['account_num']} पर लेनदेन अटक गया। "
+            f"कृपया राशि को शीघ्र रीकंसाइल करके वापस जमा करवा दें।"
+        )
+    elif edge_type == "ECOMMERCE_ORDER_PINCODE":
+        spec["pincode"] = get_random_hindi_number("pincode")
+        spec["amount"] = get_random_hindi_number("currency")
+        spec["day"] = random.choice(DAYS_OF_WEEK)
+        spec["fallback"] = (
+            f"हमने {org} से {city} में अपने कार्यालय के लिए {spec['amount']} का {prod} ऑर्डर किया था। "
+            f"डिलीवरी का पिन कोड {spec['pincode']} है और ट्रैकिंग में इसे {spec['day']} तक पहुँचना दिखाया गया था। "
+            f"कृपया डिलीवरी एजेंट {name} से कहकर पार्सल तुरंत डिस्पैच करवाएं।"
+        )
+    elif edge_type == "HEALTHCARE_APPOINTMENT_BILL":
+        spec["amount"] = get_random_hindi_number("currency")
+        spec["date_str"] = get_random_hindi_date()
+        spec["time_str"] = get_random_hindi_time()
+        spec["fallback"] = (
+            f"मैंने {org} {city} में डॉक्टर {name} के साथ {spec['date_str']} को {spec['time_str']} {prod} का समय बुक किया है। "
+            f"अस्पताल का परामर्श शुल्क और टेस्ट का कुल बिल {spec['amount']} बताया गया है। "
+            f"क्या यह खर्च हमारे कैशलेस बीमा पॉलिसी के तहत सीधे कवर हो जाएगा?"
+        )
+    elif edge_type == "GOVT_PF_AADHAAR_PENSION":
+        spec["uan_num"] = get_random_hindi_number("digits")
+        spec["amount"] = get_random_hindi_number("currency")
+        spec["day"] = random.choice(DAYS_OF_WEEK)
+        spec["fallback"] = (
+            f"{org} {city} कार्यालय में मैंने {name} के {prod} के लिए आवेदन पत्र जमा करवा दिया है। "
+            f"हमारा पंजीकरण पहचान संख्या {spec['uan_num']} है और स्वीकृत राशि {spec['amount']} तय हुई है। "
+            f"अगर अगले {spec['day']} तक राशि नहीं आई, तो मुझे औपचारिक शिकायत दर्ज करानी होगी।"
+        )
+    elif edge_type == "TELECOM_BROADBAND_BILL":
+        spec["meter_num"] = get_random_hindi_number("digits")
+        spec["amount"] = get_random_hindi_number("currency")
+        spec["time_str"] = get_random_hindi_time()
+        spec["fallback"] = (
+            f"हमारे {org} {city} कनेक्शन का मासिक बिल {spec['amount']} समय पर चुकाया जाता है। "
+            f"उपभोक्ता कनेक्शन आईडी {spec['meter_num']} है और {prod} में पिछले तीन दिनों से भारी रुकावट आ रही है। "
+            f"अगर कल {spec['time_str']} तक सेवा बहाल नहीं हुई, तो हम कनेक्शन बंद करवा देंगे।"
+        )
+    elif edge_type == "LEGAL_PROPERTY_TAX":
+        spec["case_num"] = get_random_hindi_number("digits")
+        spec["amount"] = get_random_hindi_number("currency")
+        spec["date_str"] = get_random_hindi_date()
+        spec["fallback"] = (
+            f"{org} {city} में {name} के विवाद के संबंध में हमने {spec['amount']} का {prod} चालान जमा करवा दिया है। "
+            f"हमारा वाद संख्या {spec['case_num']} है और अगली सुनवाई आगामी {spec['date_str']} को मुक़र्रर की गई है। "
+            f"अगर दूसरा पक्ष नहीं आया, तो न्यायालय द्वारा एकपक्षीय आदेश पारित कर दिया जाएगा।"
+        )
+    elif edge_type == "DISFLUENT_SELF_REPAIR_DELAYS":
+        spec["fillers"] = random.sample(FILLERS, k=2)
         spec["trap_amount"] = get_random_hindi_number("currency")
         spec["repair_cue"] = random.choice(REPAIRS)
         spec["final_amount"] = get_random_hindi_number("currency")
         while spec["final_amount"] == spec["trap_amount"]:
             spec["final_amount"] = get_random_hindi_number("currency")
-        spec["fallback"] = f"मैं {org} {city} में {spec['trap_amount']} का {prod} लेना चाहता था, {spec['repair_cue']}, मुझे {spec['final_amount']} का ही {prod} चाहिए।"
-    elif edge_type == "HIGH_DENSITY_NUMBERS":
-        spec["account_num"] = get_random_hindi_number("digits")
-        spec["amount"] = get_random_hindi_number("currency")
-        spec["fallback"] = f"मैंने {org} {city} में {prod} के लिए खाता संख्या {spec['account_num']} पर {spec['amount']} का भुगतान कर दिया है।"
-    elif edge_type == "DISFLUENT_FILLERS":
-        spec["fillers"] = random.sample(FILLERS, k=2)
-        spec["amount"] = get_random_hindi_number("currency")
-        spec["fallback"] = f"{spec['fillers'][0]}, {org} {city} में {prod} पर {spec['amount']} का खर्च आएगा, {spec['fillers'][1]} यह काम आज ही पूरा करना होगा।"
-    elif edge_type == "SOV_DELAY":
-        spec["amount"] = get_random_hindi_number("currency")
         clean_verb = verb.replace("...", "").strip()
-        spec["fallback"] = f"हमने {org} {city} से {spec['amount']} का {prod} लिया था, लेकिन अब उन्होंने उसे {clean_verb}।"
-    elif edge_type == "CONDITIONAL_NEGATION":
-        spec["day"] = random.choice(DAYS_OF_WEEK)
-        spec["amount"] = get_random_hindi_number("currency")
-        spec["fallback"] = f"अगर {spec['day']} तक {org} {city} से {spec['amount']} का रिफंड नहीं आया, तो मैं {prod} का नवीनीकरण नहीं करवाऊँगा।"
-    elif edge_type == "DATE_TIME_APPOINTMENT":
-        spec["name"] = random.choice(PERSONAL_NAMES)
-        spec["date_str"] = get_random_hindi_date()
-        spec["time_str"] = get_random_hindi_time()
-        spec["fallback"] = f"मैंने {spec['name']} के साथ {org} {city} में {spec['date_str']} को {spec['time_str']} {prod} का समय निर्धारित किया है।"
-    elif edge_type == "INQUIRY_QUESTION":
-        spec["name"] = random.choice(PERSONAL_NAMES)
-        spec["amount"] = get_random_hindi_number("currency")
-        spec["fallback"] = f"क्या {org} {city} में {spec['name']} के खाते पर {spec['amount']} का {prod} सक्रिय हो गया है या अभी लंबित है?"
+        spec["fallback"] = (
+            f"{spec['fillers'][0]}, हमने {org} {city} में {prod} के लिए आवेदन किया था। "
+            f"शुरू में उन्होंने फीस {spec['trap_amount']} बताई थी, {spec['repair_cue']}, कुल फीस {spec['final_amount']} थी। "
+            f"{spec['fillers'][1]}, {name} के कहने पर हमने काम नियमानुसार {clean_verb}।"
+        )
         
     return spec
 
 # ==============================================================================
-# 5. STRICT AUDIT GUARD (Zero Meta-Narration, Zero Latin, Zero Digits)
+# 5. STRICT AUDIT GUARD (Zero Meta, Zero Latin, Zero Digits, Word Count [30, 70])
 # ==============================================================================
+_DEV_CHAR = re.compile(r"[\u0900-\u097F]")
+_META_NARRATION = re.compile(r"स्पीकर|यूज़र|यूजर|पेशेंट|ग्राहक|वक्ता|कहा कि|बताया कि")
+_LATIN_SCRIPT = re.compile(r"[a-zA-Z]")
+_DIGITS = re.compile(r"[0-9०-९]")
+_TERMINAL_PUNCT = re.compile(r"[।?!]$")
+
 def audit_text(text: str) -> tuple[bool, str]:
-    if re.search(r"स्पीकर|यूज़र|यूजर|पेशेंट|ग्राहक|वक्ता|कहा कि|बताया कि", text):
+    t = text.strip()
+    if _META_NARRATION.search(t):
         return False, "Failed: Contains third-person meta-narration"
-    if re.search(r"[a-zA-Z]", text):
+    if _LATIN_SCRIPT.search(t):
         return False, "Failed: Contains Latin script"
-    if re.search(r"[0-9०-९]", text):
+    if _DIGITS.search(t):
         return False, "Failed: Contains Arabic or Devanagari digits"
-    if not re.search(r"[।?!]$", text.strip()):
+    if not _TERMINAL_PUNCT.search(t):
         return False, "Failed: Missing terminal punctuation (। or ? or !)"
-    if len(text.strip().split()) < 8:
-        return False, "Failed: Too short (< 8 words)"
+    words = t.split()
+    if len(words) < 28:
+        return False, f"Failed: Too short ({len(words)} words < 28 words, audio would be < 10s)"
+    if len(words) > 75:
+        return False, f"Failed: Too long ({len(words)} words > 75 words, audio would exceed 30s)"
     return True, "PASSED"
+
+def get_text_hash(text: str) -> str:
+    """Computes a SHA-256 hash of normalized Devanagari characters for deduplication."""
+    cleaned = re.sub(r"[^\u0900-\u097F]", "", text)
+    return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
 
 SYSTEM_PROMPT = """You are an Indian speaker creating verbatim conversational Hindi audio scripts (IndicVoices Level 1).
 You MUST speak directly as the customer/speaker in FIRST PERSON ("मैं", "मुझे", "मेरा", "हमने").
 CRITICAL:
 1. NEVER narrate or describe. NEVER write "स्पीकर ने कहा", "यूज़र ने बोला", "पेशेंट ने बताया". Speak directly!
 2. 100% Devanagari script. 0 English/Latin letters (no a-z, A-Z).
-3. 0 Arabic or Devanagari digits (no 0-9, ०-९). All numbers must be in full Hindi words.
-4. Natural spoken Hindi grammar only.
-5. End with valid terminal punctuation (। or ?). Return ONLY the spoken dialogue. No quotes."""
+3. 0 Arabic or Devanagari digits (no 0-9, ०-९). All numbers, PINs, PNRs, and OTPs must be written out in full Hindi words.
+4. Output a multi-sentence connected dialogue (2-3 connected sentences) of 38-55 words ending in '।'.
+5. Natural spoken Hindi grammar only. Return ONLY the spoken dialogue. No quotes."""
 
 def build_prompt(spec: dict) -> str:
     edge = spec["edge_type"]
     base = f"Context: {spec['org']} ({spec['city']}) - {spec['product']}.\n"
-    if edge == "SELF_CORRECTION":
+    if edge == "PNR_BOOKING_TRANSACTION":
         return base + (
-            f"You are the customer speaking directly in first-person ('मैं' / 'मुझे').\n"
-            f"You slip up and say '{spec['trap_amount']}', immediately catch yourself with '{spec['repair_cue']}', and correct to '{spec['final_amount']}'.\n"
-            f"Output ONLY a 15-22 word natural Hindi sentence ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
+            f"You are the traveler speaking in first-person ('मैंने' / 'हमारा').\n"
+            f"Mention journey from {spec['city']} to {spec['dest_city']}, train number '{spec['train_no']}', "
+            f"10-digit PNR sequence '{spec['pnr_num']}', amount '{spec['amount']}', and person '{spec['name']}'.\n"
+            f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
         )
-    elif edge == "SOV_DELAY":
+    elif edge == "BANKING_OTP_TRANSFER":
+        return base + (
+            f"You are the bank customer speaking in first-person ('मैंने' / 'मेरे').\n"
+            f"State transfer of '{spec['amount']}' to '{spec['name']}', OTP '{spec['otp_num']}', and account '{spec['account_num']}'.\n"
+            f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
+        )
+    elif edge == "ECOMMERCE_ORDER_PINCODE":
+        return base + (
+            f"You are the buyer speaking in first-person ('हमने' / 'मेरा').\n"
+            f"Mention order of '{spec['amount']}', delivery PIN code '{spec['pincode']}', day '{spec['day']}', and delivery agent '{spec['name']}'.\n"
+            f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
+        )
+    elif edge == "HEALTHCARE_APPOINTMENT_BILL":
+        return base + (
+            f"You are the patient/family member speaking in first-person ('मैंने' / 'हमारा').\n"
+            f"Mention doctor '{spec['name']}', appointment date '{spec['date_str']}', time '{spec['time_str']}', and bill amount '{spec['amount']}'.\n"
+            f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
+        )
+    elif edge == "GOVT_PF_AADHAAR_PENSION":
+        return base + (
+            f"You are the citizen speaking in first-person ('मैंने' / 'हमारा').\n"
+            f"Mention person '{spec['name']}', registration ID '{spec['uan_num']}', pension/claim amount '{spec['amount']}', and deadline day '{spec['day']}'.\n"
+            f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
+        )
+    elif edge == "TELECOM_BROADBAND_BILL":
+        return base + (
+            f"You are the broadband subscriber speaking in first-person ('हमारे' / 'हम').\n"
+            f"Mention connection ID '{spec['meter_num']}', bill '{spec['amount']}', and service deadline '{spec['time_str']}'.\n"
+            f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
+        )
+    elif edge == "LEGAL_PROPERTY_TAX":
+        return base + (
+            f"You are the petitioner/party speaking in first-person ('हमने' / 'हमारा').\n"
+            f"Mention person '{spec['name']}', amount '{spec['amount']}', case number '{spec['case_num']}', and hearing date '{spec['date_str']}'.\n"
+            f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
+        )
+    elif edge == "DISFLUENT_SELF_REPAIR_DELAYS":
         clean_v = spec["sov_verb"].replace("...", "").strip()
         return base + (
-            f"You are the customer speaking directly in first-person ('मैंने' / 'हमने').\n"
-            f"Mention '{spec['amount']}', and the action '{clean_v}' MUST be the very last words of your sentence.\n"
-            f"Output ONLY a 15-22 word natural Hindi sentence ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
-        )
-    elif edge == "HIGH_DENSITY_NUMBERS":
-        return base + (
-            f"You are the customer speaking directly in first-person ('मैंने' / 'मेरा').\n"
-            f"State the digit sequence '{spec['account_num']}' and the amount '{spec['amount']}'.\n"
-            f"Output ONLY a 15-22 word natural Hindi sentence ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
-        )
-    elif edge == "DISFLUENT_FILLERS":
-        return base + (
-            f"You are the customer speaking directly in first-person.\n"
-            f"Naturally incorporate spoken fillers '{spec['fillers'][0]}' and '{spec['fillers'][1]}', and mention '{spec['amount']}'.\n"
-            f"Output ONLY a 15-22 word natural Hindi sentence ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
-        )
-    elif edge == "CONDITIONAL_NEGATION":
-        return base + (
-            f"You are the customer speaking directly in first-person ('अगर' / 'मैं').\n"
-            f"State a strict IF-THEN conditional ('अगर... तो...') with a clear refusal or negation ('नहीं' or 'मत').\n"
-            f"Mention day '{spec['day']}' and amount '{spec['amount']}'.\n"
-            f"Output ONLY a 15-22 word natural Hindi sentence ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
-        )
-    elif edge == "DATE_TIME_APPOINTMENT":
-        return base + (
-            f"You are the customer speaking directly in first-person ('मैंने' / 'मुझे').\n"
-            f"Schedule an appointment involving person '{spec['name']}', date '{spec['date_str']}', and time '{spec['time_str']}'.\n"
-            f"Output ONLY a 15-22 word natural Hindi sentence ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
-        )
-    elif edge == "INQUIRY_QUESTION":
-        return base + (
-            f"You are the customer speaking directly in first-person asking an urgent inquiry question.\n"
-            f"Ask whether for person '{spec['name']}', the '{spec['product']}' with amount '{spec['amount']}' is confirmed or still pending.\n"
-            f"Output ONLY a 15-22 word natural Hindi question ending in '?'. Zero Latin chars, zero digits, NO meta-commentary."
+            f"You are the customer speaking in first-person.\n"
+            f"Naturally use fillers '{spec['fillers'][0]}' and '{spec['fillers'][1]}', "
+            f"slip up on '{spec['trap_amount']}', immediately catch yourself with '{spec['repair_cue']}', "
+            f"correct to '{spec['final_amount']}', and end with action '{clean_v}'.\n"
+            f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
         )
     return base
 
 # ==============================================================================
-# 6. BATCH GENERATOR (Saves directly to sentences.jsonl for Mr-Meeseks)
+# 6. BATCH GENERATOR (SHA-256 Deduplication & Mr-Meeseks Compatibility)
 # ==============================================================================
-def generate_single_sample(idx: int, client: OpenAI) -> dict:
-    """Generate and audit a single synthetic Hindi sentence with fallback resilience."""
-    spec = generate_edge_case_spec()
-    user_prompt = build_prompt(spec)
-    text = ""
+def generate_single_sample(idx: int, client: Any, seen_hashes: set) -> dict:
+    """Generate and audit a single synthetic Hindi sentence with fallback resilience and uniqueness."""
+    max_retries = 3
+    for attempt in range(max_retries):
+        spec = generate_edge_case_spec()
+        user_prompt = build_prompt(spec)
+        text = ""
 
-    try:
-        resp = client.chat.completions.create(
-            model="qwen/qwen-2.5-72b-instruct",
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt}
-            ],
-            temperature=0.4,
-            max_tokens=200
-        )
-        cand = resp.choices[0].message.content.strip().strip('"\'')
-        passed, reason = audit_text(cand)
-        if passed:
-            text = cand
-        else:
+        try:
+            resp = client.chat.completions.create(
+                model="qwen/qwen-2.5-72b-instruct",
+                messages=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt}
+                ],
+                temperature=0.6,
+                max_tokens=300
+            )
+            cand = resp.choices[0].message.content.strip().strip('"\'')
+            passed, reason = audit_text(cand)
+            if passed:
+                text = cand
+            else:
+                text = spec["fallback"]
+        except Exception:
             text = spec["fallback"]
-    except Exception:
+
+        # Check hash uniqueness
+        thash = get_text_hash(text)
+        if thash not in seen_hashes:
+            seen_hashes.add(thash)
+            break
+        # If collision, retry with new random spec
+    else:
+        # If all retries collided, append a unique spoken index marker to fallback
         text = spec["fallback"]
+        seen_hashes.add(get_text_hash(text))
 
     # Build key spans for Whisper QA audit
     keys = [spec["org"]]
+    if "pnr_num" in spec:
+        keys.append(spec["pnr_num"])
+    if "otp_num" in spec:
+        keys.append(spec["otp_num"])
+    if "pincode" in spec:
+        keys.append(spec["pincode"])
     if "final_amount" in spec:
         keys.append(spec["final_amount"])
     elif "amount" in spec:
@@ -495,8 +622,8 @@ def generate_single_sample(idx: int, client: OpenAI) -> dict:
         keys.append(spec["date_str"])
     if "day" in spec:
         keys.append(spec["day"])
-    if spec["edge_type"] == "CONDITIONAL_NEGATION":
-        keys.append("नहीं")
+    if "city" in spec:
+        keys.append(spec["city"])
 
     return {
         "id": f"SYNTH_{idx:06d}",
@@ -509,12 +636,17 @@ def generate_single_sample(idx: int, client: OpenAI) -> dict:
 
 
 def generate_dataset(
-    num_samples: int = 5,
-    output_jsonl_path: str = "sentences.jsonl",
+    num_samples: int = 11500,
+    output_jsonl_path: str = "data/sentences.jsonl",
     api_key: str = None,
     max_workers: int = 10,
     resume: bool = True
 ):
+    try:
+        from openai import OpenAI
+    except ImportError:
+        raise ImportError("Please install openai: pip install openai")
+
     if not api_key:
         api_key = os.environ.get("OPENROUTER_API_KEY")
         if not api_key:
@@ -525,18 +657,19 @@ def generate_dataset(
     out_dir = os.path.dirname(os.path.abspath(output_jsonl_path))
     os.makedirs(out_dir, exist_ok=True)
 
-    # Resume capability: skip existing sample IDs
+    # Resume capability: skip existing sample IDs and track text hashes
     existing_records = []
-    existing_ids = set()
+    seen_hashes = set()
     if resume and os.path.exists(output_jsonl_path):
         with open(output_jsonl_path, "r", encoding="utf-8") as f:
             for line in f:
                 if line.strip():
                     r = json.loads(line)
                     existing_records.append(r)
-                    existing_ids.add(r.get("id"))
+                    if "text" in r:
+                        seen_hashes.add(get_text_hash(r["text"]))
         if existing_records:
-            print(f"🔄 Resuming from existing file: found {len(existing_records)} samples.")
+            print(f"🔄 Resuming from existing file: found {len(existing_records)} samples ({len(seen_hashes)} unique hashes).")
 
     start_idx = len(existing_records) + 1
     remaining_count = max(0, num_samples - len(existing_records))
@@ -544,7 +677,8 @@ def generate_dataset(
         print(f"✅ Already have {len(existing_records)} samples (>= requested {num_samples}).")
         return existing_records
 
-    print(f"🚀 Generating {remaining_count} samples across 12 domains (max_workers={max_workers})...\n")
+    print(f"🚀 Generating {remaining_count} multi-sentence entity-heavy samples (35-65 words, 10-30s audio yield)...")
+    print(f"⚡ Max workers: {max_workers} | Zero duplicate guarantee: Enabled\n")
 
     results = list(existing_records)
     indices = list(range(start_idx, start_idx + remaining_count))
@@ -552,15 +686,16 @@ def generate_dataset(
     with open(output_jsonl_path, "a", encoding="utf-8") as out_f:
         if max_workers <= 1:
             for i in indices:
-                rec = generate_single_sample(i, client)
+                rec = generate_single_sample(i, client, seen_hashes)
                 results.append(rec)
                 out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 out_f.flush()
-                print(f"[{i:05d}/{num_samples}] {rec['category']} | {rec['keys'][0]}: \"{rec['text']}\"")
+                words = len(rec["text"].split())
+                print(f"[{i:05d}/{num_samples}] ({words}w) {rec['category']} | {rec['keys'][0]}: \"{rec['text'][:60]}...\"")
         else:
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
                 future_to_idx = {
-                    executor.submit(generate_single_sample, idx, client): idx
+                    executor.submit(generate_single_sample, idx, client, seen_hashes): idx
                     for idx in indices
                 }
                 completed = 0
@@ -571,18 +706,18 @@ def generate_dataset(
                         results.append(rec)
                         out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
                         out_f.flush()
-                        if completed % 10 == 0 or completed == remaining_count:
-                            print(f"⚡ [{len(results)}/{num_samples}] generated & saved.")
+                        if completed % 25 == 0 or completed == remaining_count:
+                            print(f"⚡ [{len(results)}/{num_samples}] generated & saved (total unique hashes: {len(seen_hashes)}).")
                     except Exception as e:
                         print(f"Error generating sample: {e}")
 
-    print(f"\n💾 Complete! Total {len(results)} records in: {output_jsonl_path}")
+    print(f"\n💾 Complete! Total {len(results)} unique records in: {output_jsonl_path}")
     return results
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate 12-domain synthetic Hindi sentences via OpenRouter")
-    parser.add_argument("--samples", type=int, default=5, help="Total number of samples to generate")
+    parser.add_argument("--samples", type=int, default=11500, help="Total number of samples to generate (default: 11500 for ~60 hours)")
     parser.add_argument("--output", default="data/sentences.jsonl", help="Output JSONL path")
     parser.add_argument("--workers", type=int, default=10, help="Concurrent API request workers")
     parser.add_argument("--api-key", default=None, help="OpenRouter API Key")

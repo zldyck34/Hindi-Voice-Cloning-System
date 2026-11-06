@@ -20,7 +20,17 @@ _MAPS = [
     ("औ", "ओ"),
     ("ण", "न"),
 ]
-_TOKEN_FIX = {"लाक": "लाख", "बारा": "बारह", "तेरा": "तेरह", "रुपए": "रुपये"}
+_TOKEN_FIX = {
+    "लाक": "लाख",
+    "बारा": "बारह",
+    "तेरा": "तेरह",
+    "रुपए": "रुपये",
+    "रूपए": "रुपये",
+    "रूपये": "रुपये",
+    "करोड": "करोड़",
+    "हजार": "हज़ार",
+    "नही": "नहीं",
+}
 _PUNCT = re.compile(r"[।॥,.?!;:'\"“”‘’()\[\]{}\-–—/\\|…&@#%*+=_~`<>₹]")
 
 
@@ -183,6 +193,11 @@ ALIAS_MAP: dict[str, str] = {
     "bank": "बैंक",
     "otp": "ओटीपी",
     "pin": "पिन",
+    "pincode": "पिन कोड",
+    "ifsc": "आईएफएससी",
+    "cvv": "सीवीवी",
+    "uan": "यूएएन",
+    "crn": "सीआरएन",
     "upi": "यूपीआई",
     "gst": "जीएसटी",
     "atm": "एटीएम",
@@ -215,6 +230,9 @@ ALIAS_MAP: dict[str, str] = {
     "sms": "एसएमएस",
     "id": "आईडी",
     # Travel & Transport
+    "pnr": "पीएनआर",
+    "train": "ट्रेन",
+    "flight": "फ्लाइट",
     "indigo": "इंडिगो",
     "spicejet": "स्पाइसजेट",
     "ola": "ओला",
@@ -246,6 +264,8 @@ ALIAS_MAP: dict[str, str] = {
     "ugc": "विश्वविद्यालय अनुदान आयोग",
     "cbse": "केंद्रीय माध्यमिक शिक्षा बोर्ड",
     "iit": "आईआईटी",
+    "nit": "एनआईटी",
+    "iim": "आईआईएम",
     "ignou": "इग्नू",
     "isro": "इसरो",
     "bcci": "बीसीसीआई",
@@ -258,15 +278,102 @@ ALIAS_MAP: dict[str, str] = {
     "pib": "पीआईबी",
     "igl": "आईजीएल",
     "tata": "टाटा",
+    # Conversational & Office Loanwords
+    "meeting": "मीटिंग",
+    "project": "प्रोजेक्ट",
+    "deadline": "डेडलाइन",
+    "office": "ऑफिस",
+    "hospital": "हॉस्पिटल",
+    "doctor": "डॉक्टर",
+    "police": "पुलिस",
+    "court": "कोर्ट",
+    "case": "केस",
+    "ticket": "टिकट",
+    "booking": "बुकिंग",
+    "station": "स्टेशन",
+    "platform": "प्लेटफॉर्म",
+    "card": "कार्ड",
+    "debit": "डेबिट",
+    "credit": "क्रेडिट",
+    "account": "अकाउंट",
+    "branch": "ब्रांच",
+    "manager": "मैनेजर",
+    "customer": "कस्टमर",
+    "support": "सपोर्ट",
+    "helpline": "हेल्पलाइन",
+    "service": "सर्विस",
+    "call": "कॉल",
+    "message": "मैसेज",
+    "email": "ईमेल",
+    "mail": "मेल",
+    "post": "पोस्ट",
+    "speed": "स्पीड",
+    "network": "नेटवर्क",
+    "data": "डेटा",
+    "recharge": "रिचार्ज",
+    "plan": "प्लान",
+    "pack": "पैक",
+    "online": "ऑनलाइन",
+    "offline": "ऑफलाइन",
+    "website": "वेबसाइट",
+    "portal": "पोर्टल",
+    "app": "ऐप",
+    "link": "लिंक",
+    "download": "डाउनलोड",
+    "upload": "अपलोड",
+    "password": "पासवर्ड",
+    "login": "लॉगिन",
+    "status": "स्टेटस",
+    "update": "अपडेट",
+    "check": "चेक",
+    "bill": "बिल",
+    "meter": "मीटर",
+    "gas": "गैस",
+    "cylinder": "सिलेंडर",
+    "agency": "एजेंसी",
+    "tax": "टैक्स",
+    "challan": "चालान",
+    "license": "लाइसेंस",
+    "passport": "पासपोर्ट",
+    "insurance": "इंश्योरेंस",
+    "policy": "पॉलिसी",
+    "claim": "क्लेम",
+    "agent": "एजेंट",
+    "school": "स्कूल",
+    "college": "कॉलेज",
+    "university": "यूनिवर्सिटी",
+    "exam": "एग्जाम",
+    "result": "रिजल्ट",
+    "admit": "एडमिट",
+    "number": "नंबर",
+    "covid": "कोविड",
+    "corona": "कोरोना",
+    "vaccine": "वैक्सीन",
+    "dose": "डोज़",
+    "certificate": "सर्टिफिकेट",
+    "cheque": "चेक",
+    "passbook": "पासबुक",
+    "balance": "बैलेंस",
+    "statement": "स्टेटमेंट",
+    "payment": "पेमेंट",
+    "transfer": "ट्रांसफर",
+    "whatsapp": "व्हाट्सएप",
+    "youtube": "यूट्यूब",
 }
 
 
-def normalize_whisper_to_devanagari(text: str) -> str:
+def normalize_whisper_to_devanagari(text: str, mode: str = "compound") -> str:
     """Normalize Whisper hypothesis by converting Arabic/Devanagari numerals to spoken
 
     Devanagari Hindi words, currency markers to रुपये, percentages to प्रतिशत,
+    plain digit sequences (PINs, OTPs, PNRs, accounts) to digit-by-digit words,
     and common Latin acronyms to phonetic Devanagari.
     Prevents false CER inflation caused by script/numeral mismatches.
+
+    mode:
+      - 'compound': converts cardinal amounts (up to 9 digits, e.g. 25000 -> पच्चीस हज़ार),
+        and >=10 digits to digit-by-digit (phone numbers).
+      - 'digits': converts all numbers digit-by-digit (e.g. 25000 -> दो पाँच शून्य शून्य शून्य).
     """
     if not text:
         return ""
@@ -281,28 +388,62 @@ def normalize_whisper_to_devanagari(text: str) -> str:
     # 2. Normalize percentage symbol (% -> प्रतिशत)
     t = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 प्रतिशत", t)
 
-    # 3. Convert numerals (Indian/Western commas, decimals, long digit strings) into spoken Hindi words
-    def _repl_num(m: re.Match) -> str:
-        raw = m.group().replace(",", "")
+    # 3. Currency amounts explicitly qualified with रुपये (e.g. "50000 रुपये" -> "पचास हज़ार रुपये")
+    def _repl_amount(m: re.Match) -> str:
+        raw = m.group(1).replace(",", "")
         try:
             if "." in raw:
                 parts = raw.split(".")
                 int_part = int(parts[0]) if parts[0] else 0
                 dec_words = " ".join(UNITS_0_TO_99[int(d)] for d in parts[1])
-                return f"{number_to_hindi(int_part)} दशमलव {dec_words}".strip()
-            val = int(raw)
-            # Standard integer amounts up to 99 crore
-            if val <= 999999999:
-                return number_to_hindi(val)
-            # Long digit sequences (phone numbers, accounts, OTPs): digit by digit
-            return " ".join(UNITS_0_TO_99[int(d)] for d in raw)
+                return f"{number_to_hindi(int_part)} दशमलव {dec_words} रुपये".strip()
+            return number_to_hindi(int(raw)) + " रुपये"
         except Exception:
             return m.group()
 
-    # Matches numbers with optional commas (Western or Indian grouping) and optional decimal points
-    t = re.sub(r"\b\d+(?:,\d+)+(?:\.\d+)?\b|\b\d+\.\d+\b|\b\d+\b", _repl_num, t)
+    t = re.sub(r"(\d+(?:,\d+)*(?:\.\d+)?)\s*रुपये", _repl_amount, t)
 
-    # 4. Convert common English brand/bank acronyms to Devanagari
+    # 4. Numerals with commas (Indian/Western grouping, e.g. 1,50,000 or 66,000)
+    def _repl_commas(m: re.Match) -> str:
+        raw = m.group().replace(",", "")
+        try:
+            if mode == "digits":
+                return " ".join(UNITS_0_TO_99[int(d)] for d in raw)
+            return number_to_hindi(int(raw))
+        except Exception:
+            return m.group()
+
+    t = re.sub(r"\b\d{1,3}(?:,\d+)+\b", _repl_commas, t)
+
+    # 5. Decimal numerals (e.g. 7.5 or 2.5) -> सात दशमलव पाँच
+    def _repl_decimals(m: re.Match) -> str:
+        parts = m.group().split(".")
+        try:
+            int_part = int(parts[0]) if parts[0] else 0
+            dec_words = " ".join(UNITS_0_TO_99[int(d)] for d in parts[1])
+            return f"{number_to_hindi(int_part)} दशमलव {dec_words}".strip()
+        except Exception:
+            return m.group()
+
+    t = re.sub(r"\b\d+\.\d+\b", _repl_decimals, t)
+
+    # 6. Standalone numerals (cardinal vs digit-by-digit)
+    def _repl_digits(m: re.Match) -> str:
+        raw = m.group()
+        try:
+            if mode == "digits":
+                return " ".join(UNITS_0_TO_99[int(d)] for d in raw)
+            # In compound mode: 10+ digits are phone numbers / account codes -> digit-by-digit
+            if len(raw) >= 10:
+                return " ".join(UNITS_0_TO_99[int(d)] for d in raw)
+            # 1 to 9 digits: cardinal Hindi compound words (e.g. 25000 -> पच्चीस हज़ार)
+            return number_to_hindi(int(raw))
+        except Exception:
+            return m.group()
+
+    t = re.sub(r"\b\d+\b", _repl_digits, t)
+
+    # 7. Convert common English brand/bank/common acronyms and loanwords to Devanagari
     tokens = t.split()
     converted: list[str] = []
     for tok in tokens:

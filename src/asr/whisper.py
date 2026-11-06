@@ -50,16 +50,6 @@ class WhisperASR(ASR):
             model_kwargs=model_kwargs,
         )
 
-        # Precompute Devanagari numerals prompt IDs once to prevent Latin transliterations
-        try:
-            tokenizer = getattr(self.pipe, "tokenizer", None)
-            if tokenizer is not None:
-                self.prompt_ids = tokenizer.get_prompt_ids("देवनागरी अंकों और शब्दों का उपयोग करें।")
-            else:
-                self.prompt_ids = None
-        except Exception:
-            self.prompt_ids = None
-
     def transcribe(self, audio: np.ndarray, sr: int = 24000) -> str:
         import torch
 
@@ -73,8 +63,6 @@ class WhisperASR(ASR):
             "task": "transcribe",
             "temperature": 0.0,
         }
-        if self.prompt_ids is not None:
-            generate_kwargs["prompt_ids"] = self.prompt_ids
 
         with torch.inference_mode():
             result = self.pipe(input_data, generate_kwargs=generate_kwargs)
@@ -104,8 +92,6 @@ class WhisperASR(ASR):
             "task": "transcribe",
             "temperature": 0.0,
         }
-        if self.prompt_ids is not None:
-            generate_kwargs["prompt_ids"] = self.prompt_ids
 
         with torch.inference_mode():
             results = self.pipe(inputs, batch_size=batch_size, generate_kwargs=generate_kwargs)

@@ -169,3 +169,71 @@ def test_parenthetical_acronym_and_fraction_matching():
     assert chk["all_keys"] is True
     assert chk["keys_found"] == 2
 
+
+def test_pnr_pin_otp_digit_sequence_matching():
+    # Spoken PNR, PIN, and OTP matching against Whisper digit transcripts
+    target = "आईआरसीटीसी में पीएनआर दो चार छह आठ एक तीन पाँच सात नौ शून्य दर्ज है, और पिन कोड एक एक शून्य शून्य शून्य एक पर डिलीवरी है।"
+    keys = ["आईआरसीटीसी", "दो चार छह आठ एक तीन पाँच सात नौ शून्य", "एक एक शून्य शून्य शून्य एक"]
+    hyp = "IRCTC में PNR 2468135790 दर्ज है, और पिन कोड 110001 पर डिलीवरी है।"
+
+    chk = check_clip(target, keys, hyp)
+    assert chk["all_keys"] is True
+    assert chk["keys_found"] == 3
+
+
+def test_quantity_and_cardinal_numbers_without_currency():
+    target = "जनसंख्या पच्चीस हज़ार है।"
+    keys = ["पच्चीस हज़ार"]
+    hyp = "जनसंख्या 25000 है।"
+
+    chk = check_clip(target, keys, hyp)
+    assert chk["all_keys"] is True
+    assert chk["keys_found"] == 1
+    assert chk["cer"] == 0.0
+    assert decide(chk)[0] is True
+
+
+def test_codemix_loanwords_normalization():
+    target = "कल की मीटिंग में प्रोजेक्ट की डेडलाइन पर बात होगी।"
+    keys = ["मीटिंग", "प्रोजेक्ट", "डेडलाइन"]
+    hyp = "कल की meeting में project की deadline पर बात होगी।"
+
+    chk = check_clip(target, keys, hyp)
+    assert chk["all_keys"] is True
+    assert chk["keys_found"] == 3
+    assert chk["cer"] == 0.0
+    assert decide(chk)[0] is True
+
+
+def test_healthcare_loanwords_normalization():
+    target = "अपोलो हॉस्पिटल में ओपीडी का समय क्या है?"
+    keys = ["अपोलो", "हॉस्पिटल", "ओपीडी"]
+    hyp = "Apollo Hospital में OPD का समय क्या है?"
+
+    chk = check_clip(target, keys, hyp)
+    assert chk["all_keys"] is True
+    assert chk["keys_found"] == 3
+    assert chk["cer"] == 0.0
+    assert decide(chk)[0] is True
+
+
+def test_real_errors_are_strictly_rejected():
+    # Audio spoke wrong amount with high CER and missed key span
+    target = "खाते में तीन लाख रुपये हैं।"
+    keys = ["तीन लाख रुपये"]
+    hyp = "खाते में बीस करोड़ रुपये हैं।"
+
+    chk = check_clip(target, keys, hyp)
+    assert chk["all_keys"] is False
+    assert decide(chk)[0] is False  # Must reject!
+
+    # Dropped words
+    target2 = "कृपया अपना आधार कार्ड और पैन कार्ड साथ लाएं।"
+    keys2 = ["आधार कार्ड", "पैन कार्ड"]
+    hyp2 = "कृपया अपना आधार कार्ड लाएं।"
+
+    chk2 = check_clip(target2, keys2, hyp2)
+    assert chk2["all_keys"] is False
+    assert decide(chk2)[0] is False  # Must reject!
+
+

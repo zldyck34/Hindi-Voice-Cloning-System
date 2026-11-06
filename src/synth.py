@@ -146,6 +146,7 @@ def run_synthesis(
                 sr=cfg.sample_rate,
                 db_thresh=cfg.trim_speech_db,
                 margin_ms=cfg.trim_margin_ms,
+                max_sec=cfg.max_clip_sec,
             )
             dur = len(y) / cfg.sample_rate
 

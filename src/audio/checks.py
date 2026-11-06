@@ -12,6 +12,7 @@ def trim_silence_and_tails(
     fade_ms: int = 5,
     lead_silence_ms: int = 50,
     tail_silence_ms: int = 100,
+    max_sec: float | None = 60.0,
 ) -> np.ndarray:
     """Trim low-level tails and lead-ins before ASR check.
     
@@ -63,7 +64,10 @@ def trim_silence_and_tails(
     lead_silence = np.zeros(int(sr * (lead_silence_ms / 1000.0)), dtype=np.float32)
     tail_silence = np.zeros(int(sr * (tail_silence_ms / 1000.0)), dtype=np.float32)
 
-    return np.concatenate([lead_silence, trimmed, tail_silence])
+    res = np.concatenate([lead_silence, trimmed, tail_silence])
+    if max_sec is not None and len(res) > int(sr * max_sec):
+        res = res[: int(sr * max_sec)]
+    return res
 
 
 def check_speaking_rate(

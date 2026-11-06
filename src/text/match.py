@@ -115,9 +115,13 @@ def key_hit(group: str, transcript: str, fuzzy: int | None = None) -> bool:
     dg_raw = digits_only(transcript)
     tn_raw = nosp(norm(transcript))
 
-    trans_dev = normalize_whisper_to_devanagari(transcript)
-    tn_dev = nosp(norm(trans_dev))
-    dg_dev = digits_only(trans_dev)
+    trans_comp = normalize_whisper_to_devanagari(transcript, mode="compound")
+    tn_comp = nosp(norm(trans_comp))
+    dg_comp = digits_only(trans_comp)
+
+    trans_dig = normalize_whisper_to_devanagari(transcript, mode="digits")
+    tn_dig = nosp(norm(trans_dig))
+    dg_dig = digits_only(trans_dig)
 
     # Collect all explicit alternatives and their automatic expansions
     variants = []
@@ -147,19 +151,29 @@ def key_hit(group: str, transcript: str, fuzzy: int | None = None) -> bool:
             if num_k in alt_clean or num_k in base_clean:
                 variants.extend(num_vars)
 
+    all_tns = (tn_raw, tn_comp, tn_dig)
+    all_dgs = (dg_raw, dg_comp, dg_dig)
+
     for a in variants:
-        digits_a = re.sub(r"\D", "", a)
-        if digits_a and (digits_a in dg_raw or digits_a in dg_dev):
+        digits_a = digits_only(a)
+        is_code = re.search(r"लाख|करोड़|करोड|हज़ार|हजार|सौ|रुपये", a) is None and len(digits_a) >= 3
+        if is_code and any(digits_a in dg for dg in all_dgs):
             return True
-        if re.fullmatch(r"[0-9 ,]+", a) and digits_a in dg_raw:
+        raw_digits = re.sub(r"\D", "", a)
+        if raw_digits and any(raw_digits in dg for dg in all_dgs):
+            return True
+        if re.fullmatch(r"[0-9 ,]+", a) and raw_digits in dg_raw:
             return True
         na = nosp(norm(a))
-        if na in tn_raw or na in tn_dev:
+        if any(na in tn for tn in all_tns):
             return True
-        na_dev = nosp(norm(normalize_whisper_to_devanagari(a)))
-        if na_dev and (na_dev in tn_raw or na_dev in tn_dev):
+        na_comp = nosp(norm(normalize_whisper_to_devanagari(a, mode="compound")))
+        if na_comp and any(na_comp in tn for tn in all_tns):
             return True
-        if fuzzy and _DEV.search(a) and (_fuzzy_in(na, tn_raw, fuzzy) or _fuzzy_in(na, tn_dev, fuzzy)):
+        na_dig = nosp(norm(normalize_whisper_to_devanagari(a, mode="digits")))
+        if na_dig and any(na_dig in tn for tn in all_tns):
+            return True
+        if fuzzy and _DEV.search(a) and any(_fuzzy_in(na, tn, fuzzy) for tn in all_tns):
             return True
     return False
 
@@ -195,10 +209,34 @@ def paired_bootstrap(a: Sequence[float], b: Sequence[float], n: int = 5000, seed
 
 
 def check_clip(text: str, keys: list[str], hyp: str, fuzzy: int = 75) -> dict:
-    """Score an ASR transcript (hyp) against reference text and expected key spans."""
-    hyp_dev = normalize_whisper_to_devanagari(hyp)
-    hits_n, total, hits = entity_score(keys or [], hyp_dev, fuzzy=fuzzy or None)
-    wer, cer = wer_cer(text, hyp_dev)
+    """Score an ASR transcript (hyp) against reference text and expected key spans.
+    
+    Evaluates both compound Hindi numeral forms (e.g. 25000 -> पच्चीस हज़ार) and
+    digit-by-digit forms (e.g. 9876543210 -> नौ आठ सात...) to prevent false rejections.
+    """
+    # 1. Compound numeral normalization (for cardinal amounts, counts, years)
+    hyp_compound = normalize_whisper_to_devanagari(hyp, mode="compound")
+    hits_n1, total1, hits1 = entity_score(keys or [], hyp_compound, fuzzy=fuzzy or None)
+    wer1, cer1 = wer_cer(text, hyp_compound)
+
+    # 2. Digit-by-digit normalization (for phone numbers, PINs, OTPs, codes)
+    hyp_digits = normalize_whisper_to_devanagari(hyp, mode="digits")
+    hits_n2, total2, hits2 = entity_score(keys or [], hyp_digits, fuzzy=fuzzy or None)
+    wer2, cer2 = wer_cer(text, hyp_digits)
+
+    # Select best match: prioritize complete key hits, then lower CER
+    score1 = (hits_n1, -cer1 if not np.isnan(cer1) else -999.0)
+    score2 = (hits_n2, -cer2 if not np.isnan(cer2) else -999.0)
+
+    if score1 >= score2:
+        best_hyp = hyp_compound
+        hits_n, total, hits = hits_n1, total1, hits1
+        wer, cer = wer1, cer1
+    else:
+        best_hyp = hyp_digits
+        hits_n, total, hits = hits_n2, total2, hits2
+        wer, cer = wer2, cer2
+
     return {
         "keys_total": total,
         "keys_found": hits_n,
@@ -208,5 +246,5 @@ def check_clip(text: str, keys: list[str], hyp: str, fuzzy: int = 75) -> dict:
         "cer": cer,
         "wer": wer,
         "hyp": hyp,
-        "hyp_normalized": hyp_dev,
+        "hyp_normalized": best_hyp,
     }

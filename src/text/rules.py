@@ -13,8 +13,9 @@ def text_issues(text: str) -> list[str]:
     if not text or not text.strip():
         return ["empty hi_text"]
     t = text.strip()
+    t_core = t.rstrip("\"'“”‘’()[]{}")
     issues: list[str] = []
-    if not t.endswith(SENTENCE_FINAL):
+    if not (t.endswith(SENTENCE_FINAL) or t_core.endswith(SENTENCE_FINAL)):
         issues.append("hi_text must end with sentence-final punctuation")
     if _DIGIT.search(t):
         issues.append("hi_text contains digits; the PS wants numbers written as spoken words")
