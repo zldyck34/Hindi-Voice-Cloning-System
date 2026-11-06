@@ -114,23 +114,26 @@ def generate_single_sample(
                             is_llm = True
                             break
             except Exception as e:
-                err_str = str(e).lower()
-                if isinstance(key_pool, KeyPool) and ("429" in err_str or "rate limit" in err_str or "quota" in err_str):
-                    key_pool.rotate_or_backoff(err_str)
-                if strict_llm:
-                    time.sleep(2)
-                    continue
-                    thash = get_text_hash(cand)
-                    with hash_lock:
-                        if thash not in seen_hashes:
-                            seen_hashes.add(thash)
-                            text = cand
-                            is_llm = True
-                            break
-            except Exception as e:
-                err_str = str(e).lower()
-                if "429" in err_str or "rate limit" in err_str or "quota" in err_str:
-                    key_pool.rotate_or_backoff(err_str)
+                err_str = str(e)
+                err_lower = err_str.lower()
+                sys.stdout.write(f"\n[API Error] {err_str[:120]}...\n")
+                sys.stdout.flush()
+
+                if "404" in err_lower or "unavailable" in err_lower:
+                    sys.stdout.write(f"[Fatal] Model '{model}' is not available on OpenRouter! Please check model slug.\n")
+                    sys.stdout.flush()
+                    if strict_llm:
+                        raise RuntimeError(f"Model '{model}' is unavailable on provider: {err_str}")
+
+                if "401" in err_lower or "unauthorized" in err_lower:
+                    sys.stdout.write("[Fatal] Invalid API key! Please verify your OpenRouter key.\n")
+                    sys.stdout.flush()
+                    if strict_llm:
+                        raise RuntimeError(f"Authentication failed: {err_str}")
+
+                if isinstance(key_pool, KeyPool) and ("429" in err_lower or "rate limit" in err_lower or "quota" in err_lower):
+                    key_pool.rotate_or_backoff(err_lower)
+
                 if strict_llm:
                     time.sleep(2)
                     continue
@@ -253,8 +256,9 @@ def generate_corpus(
                 else:
                     fallback_count += 1
 
-                if completed % 100 == 0 or completed == num_samples:
-                    llm_pct = (llm_count / completed) * 100
+                report_interval = 10 if num_samples > 100 else 1
+                if completed % report_interval == 0 or completed == num_samples:
+                    llm_pct = (llm_count / completed) * 100 if completed > 0 else 0
                     print(f"Progress: {completed}/{num_samples} ({completed / num_samples * 100:.1f}%) | Qwen: {llm_count} ({llm_pct:.1f}%) | Fallback: {fallback_count}")
 
     print(f"\nSuccessfully finalized {completed} records into {out_p} (Qwen LLM: {llm_count}, Fallback: {fallback_count})")
