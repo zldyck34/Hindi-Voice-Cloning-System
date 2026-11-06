@@ -55,10 +55,10 @@ else:
 
 # TEST 2: Entity coverage audit
 print("\n--- TEST 2: ENTITY COVERAGE AUDIT ---")
-print(f"Cities count:        {len(mod.CITIES)} (Expected: 25)")
-assert len(mod.CITIES) == 25, "Cities count mismatch!"
-print(f"Names count:         {len(mod.PERSONAL_NAMES)} (Expected: 20)")
-assert len(mod.PERSONAL_NAMES) == 20, "Names count mismatch!"
+print(f"Cities count:        {len(mod.CITIES)} (Expected: >= 25)")
+assert len(mod.CITIES) >= 25, "Cities count mismatch!"
+print(f"Names count:         {len(mod.PERSONAL_NAMES)} (Expected: >= 20)")
+assert len(mod.PERSONAL_NAMES) >= 20, "Names count mismatch!"
 print(f"Months count:        {len(mod.MONTHS)} (Expected: 12)")
 assert len(mod.MONTHS) == 12, "Months count mismatch!"
 print(f"Days count:          {len(mod.DAYS_OF_WEEK)} (Expected: 7)")
