@@ -33,6 +33,13 @@ packages = [
     "meeseks.quality",
     "meeseks.text",
     "meeseks.text.sources",
+    "meeseks.text_generation",
+    "meeseks.text_generation.numbers",
+    "meeseks.text_generation.gazetteers",
+    "meeseks.text_generation.codebook",
+    "meeseks.text_generation.specs",
+    "meeseks.text_generation.audit",
+    "meeseks.text_generation.engine",
     "meeseks.tts",
     "meeseks.voices",
 ]
@@ -44,6 +51,13 @@ packages = [
 "meeseks.quality" = "src/quality"
 "meeseks.text" = "src/text"
 "meeseks.text.sources" = "src/text/sources"
+"meeseks.text_generation" = "src/text_generation"
+"meeseks.text_generation.numbers" = "src/text_generation/numbers"
+"meeseks.text_generation.gazetteers" = "src/text_generation/gazetteers"
+"meeseks.text_generation.codebook" = "src/text_generation/codebook"
+"meeseks.text_generation.specs" = "src/text_generation/specs"
+"meeseks.text_generation.audit" = "src/text_generation/audit"
+"meeseks.text_generation.engine" = "src/text_generation/engine"
 "meeseks.tts" = "src/tts"
 "meeseks.voices" = "src/voices"
 
