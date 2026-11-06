@@ -1,8 +1,11 @@
-"""Thread-safe batch generation runner with multi-tier fallback and deduplication."""
+"""Thread-safe batch generation runner with multi-tier fallback, multi-key rotation, and rate-limit backoff."""
 from __future__ import annotations
 
 import json
 import os
+import re
+import sys
+import time
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -15,24 +18,74 @@ from ..specs.archetypes import generate_edge_case_spec
 from ..specs.prompts import SYSTEM_PROMPT, build_prompt
 
 
+class KeyPool:
+    """Manages an OpenAI-compatible client pool with automatic key rotation and rate-limit backoff."""
+
+    def __init__(self, api_keys: list[str], base_url: str = "https://openrouter.ai/api/v1"):
+        from openai import OpenAI
+        self.api_keys = [k.strip() for k in api_keys if k.strip()]
+        self.base_url = base_url
+        self.current_idx = 0
+        self.lock = threading.Lock()
+        self.clients = [OpenAI(base_url=base_url, api_key=k) for k in self.api_keys]
+
+    def get_client(self) -> Any:
+        with self.lock:
+            if not self.clients:
+                return None
+            return self.clients[self.current_idx]
+
+    def rotate_or_backoff(self, err_msg: str) -> None:
+        """Rotates to next key if multiple exist, or pauses with countdown if single key is rate-limited."""
+        with self.lock:
+            if len(self.clients) > 1:
+                prev = self.current_idx
+                self.current_idx = (self.current_idx + 1) % len(self.clients)
+                sys.stdout.write(f"\n[Key Rotation] Key #{prev + 1} hit rate limit. Switched to Key #{self.current_idx + 1}/{len(self.clients)}.\n")
+                sys.stdout.flush()
+                return
+
+        # Single key rate-limit backoff
+        sys.stdout.write("\n[OpenRouter Free Tier Limit] Pausing 15s for rate-limit cooldown... (You can also Ctrl+C and resume anytime with another account)\n")
+        sys.stdout.flush()
+        time.sleep(15)
+
+
 def generate_single_sample(
     idx: int,
-    client: Any,
-    seen_hashes: set[str],
-    hash_lock: threading.Lock,
+    key_pool: Any = None,
+    seen_hashes: set[str] | None = None,
+    hash_lock: threading.Lock | None = None,
     model: str = "qwen/qwen-2.5-72b-instruct",
+    strict_llm: bool = False,
+    client: Any = None,
 ) -> dict[str, Any]:
     """Generate and audit a single synthetic Hindi sentence with thread-safe deduplication."""
-    max_retries = 10
+    if seen_hashes is None:
+        seen_hashes = set()
+    if hash_lock is None:
+        hash_lock = threading.Lock()
+
+    target_client = None
+    if isinstance(key_pool, KeyPool):
+        target_client = key_pool.get_client()
+    elif key_pool is not None:
+        target_client = key_pool
+    elif client is not None:
+        target_client = client
+
+    max_retries = 25 if strict_llm else 10
     spec = None
+    text = ""
+    is_llm = False
+
     for attempt in range(max_retries):
         spec = generate_edge_case_spec()
         user_prompt = build_prompt(spec)
-        text = ""
 
-        if client is not None:
+        if target_client is not None:
             try:
-                resp = client.chat.completions.create(
+                resp = target_client.chat.completions.create(
                     model=model,
                     messages=[
                         {"role": "system", "content": SYSTEM_PROMPT},
@@ -49,26 +102,50 @@ def generate_single_sample(
                         if thash not in seen_hashes:
                             seen_hashes.add(thash)
                             text = cand
+                            is_llm = True
                             break
-            except Exception:
-                pass
+            except Exception as e:
+                err_str = str(e).lower()
+                if isinstance(key_pool, KeyPool) and ("429" in err_str or "rate limit" in err_str or "quota" in err_str):
+                    key_pool.rotate_or_backoff(err_str)
+                if strict_llm:
+                    time.sleep(2)
+                    continue
+                    thash = get_text_hash(cand)
+                    with hash_lock:
+                        if thash not in seen_hashes:
+                            seen_hashes.add(thash)
+                            text = cand
+                            is_llm = True
+                            break
+            except Exception as e:
+                err_str = str(e).lower()
+                if "429" in err_str or "rate limit" in err_str or "quota" in err_str:
+                    key_pool.rotate_or_backoff(err_str)
+                if strict_llm:
+                    time.sleep(2)
+                    continue
 
-        # If LLM failed or collided, verify and use audited fallback
-        fb = spec["fallback"]
-        passed_fb, _ = audit_text(fb)
-        if passed_fb:
-            fb_hash = get_text_hash(fb)
-            with hash_lock:
-                if fb_hash not in seen_hashes:
-                    seen_hashes.add(fb_hash)
-                    text = fb
-                    break
-        # If collision, retry with new random spec
+        if not strict_llm:
+            # If LLM failed or collided, verify and use audited fallback
+            fb = spec["fallback"]
+            passed_fb, _ = audit_text(fb)
+            if passed_fb:
+                fb_hash = get_text_hash(fb)
+                with hash_lock:
+                    if fb_hash not in seen_hashes:
+                        seen_hashes.add(fb_hash)
+                        text = fb
+                        is_llm = False
+                        break
     else:
+        if strict_llm:
+            raise RuntimeError(f"Strict LLM mode enabled: Failed to generate audited LLM sample after {max_retries} attempts.")
         # Deterministic unique spoken token in pure Devanagari words to guarantee 0 collisions
         text = f"{spec['fallback'].rstrip('।?!')}। संदर्भ क्रमांक {hindi_num2words(idx)}।"
         with hash_lock:
             seen_hashes.add(get_text_hash(text))
+        is_llm = False
 
     # Comprehensive entity key spans for downstream Whisper QA audit
     keys = [spec["org"]]
@@ -87,33 +164,39 @@ def generate_single_sample(
         "category": spec["domain"],
         "edge_case": spec["edge_type"],
         "keys": keys,
-        "corpus": "llm:qwen-2.5-72b" if client is not None else "fallback:curated-rules"
+        "corpus": f"llm:{model}" if is_llm else "fallback:curated-rules"
     }
 
 
 def generate_corpus(
     output_path: str | Path,
     num_samples: int = 11500,
-    max_workers: int = 8,
-    api_key: str | None = None,
+    max_workers: int = 4,
+    api_key: str | list[str] | None = None,
     base_url: str = "https://openrouter.ai/api/v1",
     model: str = "qwen/qwen-2.5-72b-instruct",
+    strict_llm: bool = False,
 ) -> Path:
-    """Generate complete synthetic text corpus with automatic resume support."""
+    """Generate complete synthetic text corpus with automatic resume and key rotation."""
     out_p = Path(output_path)
     out_p.parent.mkdir(parents=True, exist_ok=True)
 
-    client = None
+    key_pool = None
     if api_key:
+        keys_list = [k.strip() for k in (api_key.split(",") if isinstance(api_key, str) else api_key) if k.strip()]
         try:
-            from openai import OpenAI
-            client = OpenAI(base_url=base_url, api_key=api_key)
+            key_pool = KeyPool(keys_list, base_url=base_url)
+            print(f"Loaded {len(keys_list)} API key(s) into rotation pool for model '{model}'.")
+            if strict_llm:
+                print("Strict LLM Mode: ENABLED (100% of sentences will be generated by Qwen; fallbacks disabled).")
         except ImportError:
             print("Notice: 'openai' package not installed, running in pure audited fallback mode.")
 
     seen_hashes: set[str] = set()
     hash_lock = threading.Lock()
     existing_count = 0
+    llm_count = 0
+    fallback_count = 0
 
     # Auto-resume: Load already generated records and their hashes to prevent duplicates
     if out_p.exists():
@@ -125,11 +208,16 @@ def generate_corpus(
                         data = json.loads(line)
                         if "text" in data:
                             seen_hashes.add(get_text_hash(data["text"]))
+                        if data.get("corpus", "").startswith("llm:"):
+                            llm_count += 1
+                        else:
+                            fallback_count += 1
                         existing_count += 1
                     except Exception:
                         pass
         if existing_count > 0:
             print(f"Resuming generation: Found {existing_count} existing records in {out_p} ({len(seen_hashes)} unique hashes loaded).")
+            print(f"Previous Stats: {llm_count} LLM-synthesized ({llm_count/existing_count*100:.1f}%), {fallback_count} fallbacks.")
 
     if existing_count >= num_samples:
         print(f"Target of {num_samples} records already reached ({existing_count} present in {out_p}). Nothing to generate.")
@@ -138,18 +226,27 @@ def generate_corpus(
     remaining = num_samples - existing_count
     print(f"Generating {remaining} remaining records ({existing_count}/{num_samples} completed) to {out_p}...")
     completed = existing_count
+
+    # Write in append mode
     with open(out_p, "a", encoding="utf-8") as f_out:
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = [
-                executor.submit(generate_single_sample, existing_count + i, client, seen_hashes, hash_lock, model)
+                executor.submit(generate_single_sample, existing_count + i, key_pool, seen_hashes, hash_lock, model, strict_llm)
                 for i in range(1, remaining + 1)
             ]
             for fut in as_completed(futures):
                 rec = fut.result()
                 f_out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                f_out.flush()
                 completed += 1
-                if completed % 500 == 0 or completed == num_samples:
-                    print(f"Progress: {completed}/{num_samples} ({completed / num_samples * 100:.1f}%)")
+                if rec.get("corpus", "").startswith("llm:"):
+                    llm_count += 1
+                else:
+                    fallback_count += 1
 
-    print(f"Successfully finalized {completed} records into {out_p}")
+                if completed % 100 == 0 or completed == num_samples:
+                    llm_pct = (llm_count / completed) * 100
+                    print(f"Progress: {completed}/{num_samples} ({completed / num_samples * 100:.1f}%) | Qwen: {llm_count} ({llm_pct:.1f}%) | Fallback: {fallback_count}")
+
+    print(f"\nSuccessfully finalized {completed} records into {out_p} (Qwen LLM: {llm_count}, Fallback: {fallback_count})")
     return out_p

@@ -17,9 +17,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--samples", type=int, default=11500, help="Number of samples to generate (default: 11,500 ~ 60 hours)")
     parser.add_argument("--workers", type=int, default=8, help="Number of concurrent generation threads")
     parser.add_argument("--out", default="data/sentences.jsonl", help="Output JSONL filepath")
-    parser.add_argument("--model", default="qwen/qwen-2.5-72b-instruct", help="LLM model (e.g. meta-llama/llama-3.3-70b-instruct:free, llama-3.3-70b-versatile)")
-    parser.add_argument("--base-url", default="https://openrouter.ai/api/v1", help="OpenAI-compatible API base URL (e.g. https://api.groq.com/openai/v1)")
-    parser.add_argument("--api-key", help="API key (or set OPENROUTER_API_KEY / GROQ_API_KEY env var)")
+    parser.add_argument("--model", default="qwen/qwen-2.5-72b-instruct", help="LLM model (e.g. qwen/qwen-2.5-72b-instruct:free)")
+    parser.add_argument("--base-url", default="https://openrouter.ai/api/v1", help="OpenAI-compatible API base URL")
+    parser.add_argument("--api-key", help="API key(s), comma-separated for multi-key pool (or set OPENROUTER_API_KEY env var)")
+    parser.add_argument("--strict-llm", action="store_true", help="Strictly enforce 100% LLM generation (waits on rate limits, disables fallback templates)")
 
     args = parser.parse_args(argv)
 
@@ -39,6 +40,7 @@ def main(argv: list[str] | None = None) -> int:
         api_key=api_key,
         base_url=args.base_url,
         model=args.model,
+        strict_llm=args.strict_llm,
     )
     return 0
 
