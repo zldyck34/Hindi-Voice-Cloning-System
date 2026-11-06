@@ -417,8 +417,14 @@ DOMAIN_CODEBOOK = {
     }
 }
 
-FILLERS = ["मतलब", "अच्छा तो", "हाँ तो", "अरे बाबा", "सुनो तो", "देखिये"]
-REPAIRS = ["नहीं नहीं माफ़ कीजिए", "अरे नहीं नहीं", "रुको रुको, वो नहीं", "गलती से बोल दिया", "मेरा मतलब था"]
+FILLERS = [
+    "मतलब", "अच्छा तो", "हाँ तो", "अरे बाबा", "सुनो तो", "देखिये",
+    "यानी कि", "बात यह है कि", "सच कहूँ तो", "असल बात तो यह है कि"
+]
+REPAIRS = [
+    "नहीं नहीं माफ़ कीजिए", "अरे नहीं नहीं", "रुको रुको, वो नहीं", "गलती से बोल दिया",
+    "मेरा मतलब था", "क्षमा करें, असल में", "एक सेकंड, सही संख्या है", "गलत बोल दिया था, दरअसल"
+]
 
 # Domain-to-Archetype Semantic Compatibility Matrix
 DOMAIN_ARCHETYPES = {
@@ -530,17 +536,42 @@ def generate_edge_case_spec() -> dict:
         )
     elif edge_type == "DISFLUENT_SELF_REPAIR_DELAYS":
         spec["fillers"] = random.sample(FILLERS, k=2)
-        spec["trap_amount"] = get_random_hindi_number("currency")
         spec["repair_cue"] = random.choice(REPAIRS)
-        spec["final_amount"] = get_random_hindi_number("currency")
-        while spec["final_amount"] == spec["trap_amount"]:
-            spec["final_amount"] = get_random_hindi_number("currency")
+        repair_mode = random.choice(["amount", "date_time", "code"])
+        spec["repair_mode"] = repair_mode
         clean_verb = verb.replace("...", "").strip()
-        spec["fallback"] = (
-            f"{spec['fillers'][0]}, हमने {org} {city} में {prod} के लिए आवेदन किया था। "
-            f"शुरू में फीस {spec['trap_amount']} बताई थी, {spec['repair_cue']}, कुल फीस {spec['final_amount']} थी। "
-            f"{spec['fillers'][1]}, {name} के कहने पर काम {clean_verb}।"
-        )
+
+        if repair_mode == "amount":
+            spec["trap_amount"] = get_random_hindi_number("currency")
+            spec["final_amount"] = get_random_hindi_number("currency")
+            while spec["final_amount"] == spec["trap_amount"]:
+                spec["final_amount"] = get_random_hindi_number("currency")
+            spec["fallback"] = (
+                f"{spec['fillers'][0]}, हमने {org} {city} में {prod} के लिए आवेदन किया था। "
+                f"शुरू में फीस {spec['trap_amount']} बताई थी, {spec['repair_cue']}, कुल फीस {spec['final_amount']} थी। "
+                f"{spec['fillers'][1]}, {name} के कहने पर काम {clean_verb}।"
+            )
+        elif repair_mode == "date_time":
+            spec["trap_time"] = get_random_hindi_time()
+            spec["final_time"] = get_random_hindi_time()
+            while spec["final_time"] == spec["trap_time"]:
+                spec["final_time"] = get_random_hindi_time()
+            spec["date_str"] = get_random_hindi_date()
+            spec["fallback"] = (
+                f"{spec['fillers'][0]}, {org} {city} में {name} के साथ {spec['date_str']} को {prod} का समय लिया था। "
+                f"मिलने का समय {spec['trap_time']} तय था, {spec['repair_cue']}, समय बदलकर {spec['final_time']} किया गया। "
+                f"{spec['fillers'][1]}, औपचारिकताएँ {clean_verb}।"
+            )
+        else:
+            spec["trap_code"] = get_random_hindi_number("otp")
+            spec["final_code"] = get_random_hindi_number("otp")
+            while spec["final_code"] == spec["trap_code"]:
+                spec["final_code"] = get_random_hindi_number("otp")
+            spec["fallback"] = (
+                f"{spec['fillers'][0]}, हमने {org} {city} में {name} को {prod} भुगतान भेजा था। "
+                f"शुरू में ओटीपी कोड {spec['trap_code']} दर्ज हो गया, {spec['repair_cue']}, सही कोड {spec['final_code']} था। "
+                f"{spec['fillers'][1]}, सत्यापन कार्य {clean_verb}।"
+            )
         
     return spec
 
@@ -634,13 +665,31 @@ def build_prompt(spec: dict) -> str:
         )
     elif edge == "DISFLUENT_SELF_REPAIR_DELAYS":
         clean_v = spec["sov_verb"].replace("...", "").strip()
-        return base + (
-            f"You are the customer speaking in first-person.\n"
-            f"Naturally use fillers '{spec['fillers'][0]}' and '{spec['fillers'][1]}', "
-            f"slip up on '{spec['trap_amount']}', immediately catch yourself with '{spec['repair_cue']}', "
-            f"correct to '{spec['final_amount']}', and end with action '{clean_v}'.\n"
-            f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
-        )
+        mode = spec.get("repair_mode", "amount")
+        if mode == "amount":
+            return base + (
+                f"You are the customer speaking in first-person.\n"
+                f"Naturally use fillers '{spec['fillers'][0]}' and '{spec['fillers'][1]}', "
+                f"slip up on '{spec['trap_amount']}', immediately catch yourself with '{spec['repair_cue']}', "
+                f"correct to '{spec['final_amount']}', and end with action '{clean_v}'.\n"
+                f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
+            )
+        elif mode == "date_time":
+            return base + (
+                f"You are the customer speaking in first-person.\n"
+                f"Naturally use fillers '{spec['fillers'][0]}' and '{spec['fillers'][1]}', "
+                f"mention person '{spec['name']}' and date '{spec['date_str']}', slip up on initial time '{spec['trap_time']}', "
+                f"immediately catch yourself with '{spec['repair_cue']}', correct to new time '{spec['final_time']}', and end with action '{clean_v}'.\n"
+                f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
+            )
+        else:
+            return base + (
+                f"You are the customer speaking in first-person.\n"
+                f"Naturally use fillers '{spec['fillers'][0]}' and '{spec['fillers'][1]}', "
+                f"mention transfer to '{spec['name']}', slip up on wrongly entered OTP code '{spec['trap_code']}', "
+                f"immediately catch yourself with '{spec['repair_cue']}', correct to valid code '{spec['final_code']}', and end with action '{clean_v}'.\n"
+                f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
+            )
     return base
 
 # ==============================================================================
@@ -699,6 +748,7 @@ def generate_single_sample(idx: int, client: Any, seen_hashes: set, hash_lock: t
     for k in [
         "pnr_num", "train_no", "otp_num", "account_num", "pincode", "uan_num",
         "meter_num", "case_num", "amount", "final_amount", "trap_amount",
+        "trap_time", "final_time", "trap_code", "final_code",
         "name", "date_str", "time_str", "day", "city", "dest_city", "repair_cue"
     ]:
         if k in spec and spec[k] not in keys:
