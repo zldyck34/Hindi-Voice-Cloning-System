@@ -75,7 +75,7 @@ def build_prompt(spec: dict[str, Any]) -> str:
             return base + (
                 f"You are the customer speaking in first-person.\n"
                 f"Naturally use fillers '{spec['fillers'][0]}' and '{spec['fillers'][1]}', "
-                f"mention person '{spec['name']}' and date '{spec['date_str']}', slip up on initial time '{spec['trap_time']}', "
+                f"mention person '{spec['name']}', slip up on initial time '{spec['trap_time']}', "
                 f"immediately catch yourself with '{spec['repair_cue']}', correct to new time '{spec['final_time']}', and end with action '{clean_v}'.\n"
                 f"Output a 38-55 word natural 2-3 sentence Hindi dialogue ending in '।'. Zero Latin chars, zero digits, NO meta-commentary."
             )
