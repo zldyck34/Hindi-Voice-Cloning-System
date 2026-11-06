@@ -101,14 +101,23 @@ def test_codebook_and_archetypes():
 
 
 def test_edge_case_spec_and_audit():
-    for _ in range(50):
-        spec = generate_edge_case_spec()
+    for _ in range(30):
+        spec = generate_edge_case_spec(tier="standard")
         assert "org" in spec
         assert "city" in spec
         assert "name" in spec
         assert "fallback" in spec
-        passed, reason = audit_text(spec["fallback"])
-        assert passed, f"Fallback failed audit: {reason} | Text: {spec['fallback']}"
+        passed, reason = audit_text(spec["fallback"], tier="standard")
+        assert passed, f"Standard fallback failed audit: {reason} | Text: {spec['fallback']}"
+
+    for _ in range(30):
+        spec = generate_edge_case_spec(tier="long")
+        assert "org" in spec
+        assert "city" in spec
+        assert "name" in spec
+        assert "fallback" in spec
+        passed, reason = audit_text(spec["fallback"], tier="long")
+        assert passed, f"Long fallback failed audit: {reason} | Text: {spec['fallback']}"
 
 
 def test_prompt_builder():
@@ -120,13 +129,23 @@ def test_prompt_builder():
 
 
 def test_audit_text_guard():
-    # Valid (32 words, [28, 68] window, terminal punct, pure Devanagari)
+    # Valid standard (32 words, [28, 68] window, terminal punct, pure Devanagari)
     valid_text = (
         "मैंने भारतीय स्टेट बैंक वाराणसी शाखा से राजेश शर्मा को पचास हज़ार रुपये भेजने का "
         "प्रयास किया था लेकिन ओटीपी आने के बाद भी खाता संख्या पर लेनदेन अटक गया और अब राशि रीकंसाइल करवानी होगी।"
     )
-    passed, reason = audit_text(valid_text)
+    passed, reason = audit_text(valid_text, tier="standard")
     assert passed, f"Expected pass, got: {reason}"
+
+    # Valid long (~70-95 words, [60, 120] window)
+    long_valid_text = (
+        "मैंने भारतीय स्टेट बैंक वाराणसी शाखा से राजेश शर्मा को पचास हज़ार रुपये भेजने का "
+        "प्रयास किया था लेकिन ओटीपी आने के बाद भी खाता संख्या पर लेनदेन अटक गया और अब राशि रीकंसाइल करवानी होगी। "
+        "चूंकि आगामी सोमवार को अन्य महत्वपूर्ण भुगतानों की देय तिथि है, इसलिए हम आग्रह करते हैं कि इस राशि को तत्काल "
+        "हमारे खाते में पुनः अंतरित किया जाए ताकि किसी प्रकार की कानूनी अथवा वित्तीय असुविधा का सामना न करना पड़े।"
+    )
+    passed_long, reason_long = audit_text(long_valid_text, tier="long")
+    assert passed_long, f"Expected long pass, got: {reason_long}"
 
     # Meta narration
     assert not audit_text("स्पीकर ने कहा कि हमने बिल जमा कर दिया है।")[0]

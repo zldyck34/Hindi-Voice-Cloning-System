@@ -14,7 +14,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="meeseks-text",
         description="Mr. Meeseks - 12-Domain Synthetic Hindi Text Generator (IndicVoices Level 1)",
     )
-    parser.add_argument("--samples", type=int, default=11500, help="Number of samples to generate (default: 11,500 ~ 60 hours)")
+    parser.add_argument("--samples", type=int, default=10800, help="Number of samples to generate (default: 10,800 ~ 80+ hours with 60/40 dual duration split)")
     parser.add_argument("--workers", type=int, default=8, help="Number of concurrent generation threads")
     parser.add_argument("--out", default="data/sentences.jsonl", help="Output JSONL filepath")
     parser.add_argument("--model", default="qwen/qwen-2.5-72b-instruct", help="LLM model (e.g. qwen/qwen-2.5-72b-instruct:free)")

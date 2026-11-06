@@ -68,8 +68,13 @@ def generate_single_sample(
     model: str = "qwen/qwen-2.5-72b-instruct",
     strict_llm: bool = False,
     client: Any = None,
+    tier: str = "standard",
 ) -> dict[str, Any]:
-    """Generate and audit a single synthetic Hindi sentence with thread-safe deduplication."""
+    """Generate and audit a single synthetic Hindi sentence with thread-safe deduplication.
+
+    Args:
+        tier: Duration tier — "standard" (10-30s, 28-68 words) or "long" (30-50s, 60-120 words).
+    """
     if seen_hashes is None:
         seen_hashes = set()
     if hash_lock is None:
@@ -89,7 +94,7 @@ def generate_single_sample(
     is_llm = False
 
     for attempt in range(max_retries):
-        spec = generate_edge_case_spec()
+        spec = generate_edge_case_spec(tier=tier)
         user_prompt = build_prompt(spec)
 
         if target_client is not None:
@@ -104,7 +109,7 @@ def generate_single_sample(
                     max_tokens=300
                 )
                 cand = resp.choices[0].message.content.strip().strip('"\'')
-                passed, reason = audit_text(cand)
+                passed, reason = audit_text(cand, tier=tier)
                 if passed:
                     thash = get_text_hash(cand)
                     with hash_lock:
@@ -141,7 +146,7 @@ def generate_single_sample(
         if not strict_llm:
             # If LLM failed or collided, verify and use audited fallback
             fb = spec["fallback"]
-            passed_fb, _ = audit_text(fb)
+            passed_fb, _ = audit_text(fb, tier=tier)
             if passed_fb:
                 fb_hash = get_text_hash(fb)
                 with hash_lock:
@@ -165,7 +170,8 @@ def generate_single_sample(
         "pnr_num", "train_no", "otp_num", "account_num", "pincode", "uan_num",
         "meter_num", "case_num", "amount", "final_amount", "trap_amount",
         "trap_time", "final_time", "trap_code", "final_code",
-        "name", "date_str", "time_str", "day", "city", "dest_city", "repair_cue"
+        "name", "name2", "amount2", "pnr_num2", "otp_num2",
+        "date_str", "time_str", "day", "city", "dest_city", "repair_cue"
     ]:
         if k in spec and spec[k] not in keys:
             keys.append(spec[k])
@@ -175,6 +181,7 @@ def generate_single_sample(
         "text": text,
         "category": spec["domain"],
         "edge_case": spec["edge_type"],
+        "tier": tier,
         "keys": keys,
         "corpus": f"llm:{model}" if is_llm else "fallback:curated-rules"
     }
@@ -243,7 +250,17 @@ def generate_corpus(
     with open(out_p, "a", encoding="utf-8") as f_out:
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = [
-                executor.submit(generate_single_sample, existing_count + i, key_pool, seen_hashes, hash_lock, model, strict_llm)
+                executor.submit(
+                    generate_single_sample,
+                    existing_count + i,
+                    key_pool,
+                    seen_hashes,
+                    hash_lock,
+                    model,
+                    strict_llm,
+                    None,
+                    "standard" if ((existing_count + i) % 5 < 3) else "long",
+                )
                 for i in range(1, remaining + 1)
             ]
             for fut in as_completed(futures):

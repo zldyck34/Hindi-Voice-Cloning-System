@@ -22,7 +22,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 _LATIN = re.compile(r"[a-zA-Z]")
 _DIGITS = re.compile(r"[0-9०-९]")
 _TERMINAL = re.compile(r"[।?!]$")
-_META = re.compile(r"स्पीकर|यूज़र|यूजर|पेशेंट|ग्राहक|वक्ता|कहा कि|बताया कि")
+_META = re.compile(r"स्पीकर|यूज़र|यूजर|पेशेंट|ग्राहक|(?:^|\s)वक्ता(?:\s|[।?!]|$)|कहा\s+कि\s+|बताया\s+कि\s+")
 _CRORE = re.compile(r"करोड़")
 _LAKH = re.compile(r"लाख")
 
@@ -56,6 +56,7 @@ def run_full_corpus_audit(corpus_path: str | Path) -> dict[str, int]:
     empty_keys = 0
 
     word_counts = []
+    tier_counter = Counter()
     category_counter = Counter()
     edge_counter = Counter()
 
@@ -69,8 +70,10 @@ def run_full_corpus_audit(corpus_path: str | Path) -> dict[str, int]:
             txt = rec.get("text", "").strip()
             cat = rec.get("category", "Unknown")
             edge = rec.get("edge_case", "Unknown")
+            tier = rec.get("tier", "standard" if len(txt.split()) <= 68 else "long")
             keys = rec.get("keys", [])
 
+            tier_counter[tier] += 1
             category_counter[cat] += 1
             edge_counter[edge] += 1
 
@@ -89,14 +92,20 @@ def run_full_corpus_audit(corpus_path: str | Path) -> dict[str, int]:
             if not _TERMINAL.search(txt):
                 punctuation_violations += 1
 
-            # 3. Word Count Calibration
+            # 3. Word Count Calibration per Tier
             words = txt.split()
             wc = len(words)
             word_counts.append(wc)
-            if wc < 28:
-                too_short += 1
-            elif wc > 68:
-                too_long += 1
+            if tier == "standard":
+                if wc < 28:
+                    too_short += 1
+                elif wc > 68:
+                    too_long += 1
+            else:  # long tier (30-50s)
+                if wc < 60:
+                    too_short += 1
+                elif wc > 130:
+                    too_long += 1
 
             # 4. Deduplication
             thash = hash(txt)
@@ -121,12 +130,21 @@ def run_full_corpus_audit(corpus_path: str | Path) -> dict[str, int]:
     print(f"Arabic/Devanagari Digit Leaks:    {digit_violations}")
     print(f"Meta-Narration Words:             {meta_violations}")
     print(f"Terminal Punctuation Errors:      {punctuation_violations}")
-    print(f"Length Outliers (<28 words):      {too_short}")
-    print(f"Length Outliers (>68 words):      {too_long}")
+    print(f"Length Outliers (Tier Min):       {too_short}")
+    print(f"Length Outliers (Tier Max):       {too_long}")
     print(f"Absurd Economic Outliers:         {economic_anomalies}")
     print(f"Missing Entity Ground Truth Keys: {empty_keys}")
 
     if word_counts:
+        total_audio_sec = sum(wc / 2.2 for wc in word_counts)
+        total_audio_hours = total_audio_sec / 3600.0
+        std_count = tier_counter.get("standard", 0)
+        long_count = tier_counter.get("long", 0)
+        print(f"\n--- DURATION & TIER DISTRIBUTION ---")
+        print(f"Standard Tier (10-30s audio):     {std_count:5d} ({std_count/total_records*100:.1f}%) [Target: ~60%]")
+        print(f"Long Tier (30-50s audio):         {long_count:5d} ({long_count/total_records*100:.1f}%) [Target: ~40%]")
+        print(f"Total Estimated Audio Duration:   {total_audio_hours:.2f} hours ({total_audio_sec:.0f} seconds)")
+
         print(f"\n--- ACOUSTIC CALIBRATION ---")
         print(f"Min Words: {min(word_counts)} (audio ~ {min(word_counts)/2.2:.1f}s)")
         print(f"Max Words: {max(word_counts)} (audio ~ {max(word_counts)/2.2:.1f}s)")
