@@ -166,3 +166,13 @@ def test_generate_corpus(tmp_path: Path):
     assert res.exists()
     lines = res.read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 10
+
+    # Test resume: increase target to 15, should generate only 5 more
+    res2 = generate_corpus(out_file, num_samples=15, max_workers=2, api_key=None)
+    lines2 = res2.read_text(encoding="utf-8").strip().splitlines()
+    assert len(lines2) == 15
+
+    # Test target already reached
+    res3 = generate_corpus(out_file, num_samples=15, max_workers=2, api_key=None)
+    lines3 = res3.read_text(encoding="utf-8").strip().splitlines()
+    assert len(lines3) == 15

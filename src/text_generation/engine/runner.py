@@ -99,7 +99,7 @@ def generate_corpus(
     base_url: str = "https://openrouter.ai/api/v1",
     model: str = "qwen/qwen-2.5-72b-instruct",
 ) -> Path:
-    """Generate complete synthetic text corpus and write directly to JSONL."""
+    """Generate complete synthetic text corpus with automatic resume support."""
     out_p = Path(output_path)
     out_p.parent.mkdir(parents=True, exist_ok=True)
 
@@ -113,14 +113,36 @@ def generate_corpus(
 
     seen_hashes: set[str] = set()
     hash_lock = threading.Lock()
+    existing_count = 0
 
-    print(f"Generating {num_samples} synthetic Hindi records to {out_p}...")
-    completed = 0
-    with open(out_p, "w", encoding="utf-8") as f_out:
+    # Auto-resume: Load already generated records and their hashes to prevent duplicates
+    if out_p.exists():
+        with open(out_p, "r", encoding="utf-8") as f_in:
+            for line in f_in:
+                line = line.strip()
+                if line:
+                    try:
+                        data = json.loads(line)
+                        if "text" in data:
+                            seen_hashes.add(get_text_hash(data["text"]))
+                        existing_count += 1
+                    except Exception:
+                        pass
+        if existing_count > 0:
+            print(f"Resuming generation: Found {existing_count} existing records in {out_p} ({len(seen_hashes)} unique hashes loaded).")
+
+    if existing_count >= num_samples:
+        print(f"Target of {num_samples} records already reached ({existing_count} present in {out_p}). Nothing to generate.")
+        return out_p
+
+    remaining = num_samples - existing_count
+    print(f"Generating {remaining} remaining records ({existing_count}/{num_samples} completed) to {out_p}...")
+    completed = existing_count
+    with open(out_p, "a", encoding="utf-8") as f_out:
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = [
-                executor.submit(generate_single_sample, i, client, seen_hashes, hash_lock, model)
-                for i in range(1, num_samples + 1)
+                executor.submit(generate_single_sample, existing_count + i, client, seen_hashes, hash_lock, model)
+                for i in range(1, remaining + 1)
             ]
             for fut in as_completed(futures):
                 rec = fut.result()
@@ -129,5 +151,5 @@ def generate_corpus(
                 if completed % 500 == 0 or completed == num_samples:
                     print(f"Progress: {completed}/{num_samples} ({completed / num_samples * 100:.1f}%)")
 
-    print(f"Successfully generated {completed} records into {out_p}")
+    print(f"Successfully finalized {completed} records into {out_p}")
     return out_p
