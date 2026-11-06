@@ -23,13 +23,29 @@ _MAPS = [
 _TOKEN_FIX = {
     "लाक": "लाख",
     "बारा": "बारह",
-    "तेरा": "तेरह",
     "रुपए": "रुपये",
     "रूपए": "रुपये",
     "रूपये": "रुपये",
     "करोड": "करोड़",
     "हजार": "हज़ार",
     "नही": "नहीं",
+    # Mappings post-_MAPS (norm applies _MAPS before _TOKEN_FIX)
+    "नहि": "नहिं",
+    "कहि": "कहिं",
+    "यहि": "यहिं",
+    "वहि": "वहिं",
+    "गयि": "गइ",
+    "हुयि": "हुइ",
+    "नयि": "नइ",
+    "गये": "गए",
+    "हुये": "हुए",
+    "आये": "आए",
+    "किये": "किए",
+    "लिये": "लिए",
+    "दिये": "दिए",
+    "चाहिये": "चाहिए",
+    "क्युंकि": "क्योकि",
+    "क्युं": "क्यो",
 }
 _PUNCT = re.compile(r"[।॥,.?!;:'\"“”‘’()\[\]{}\-–—/\\|…&@#%*+=_~`<>₹]")
 
@@ -171,6 +187,22 @@ def number_to_hindi(n: int) -> str:
 
 
 ALIAS_MAP: dict[str, str] = {
+    # Numbers, Currency & Units
+    "lakh": "लाख",
+    "lakhs": "लाख",
+    "crore": "करोड़",
+    "crores": "करोड़",
+    "thousand": "हज़ार",
+    "thousands": "हज़ार",
+    "hundred": "सौ",
+    "hundreds": "सौ",
+    "percent": "प्रतिशत",
+    "percentage": "प्रतिशत",
+    "rupee": "रुपये",
+    "rupees": "रुपये",
+    "rs": "रुपये",
+    "inr": "रुपये",
+    "zero": "शून्य",
     # Banking & Finance
     "hdfc": "एचडीएफसी",
     "sbi": "एसबीआई",
@@ -359,6 +391,31 @@ ALIAS_MAP: dict[str, str] = {
     "transfer": "ट्रांसफर",
     "whatsapp": "व्हाट्सएप",
     "youtube": "यूट्यूब",
+    # Additional high-frequency loanwords
+    "mobile": "मोबाइल",
+    "code": "कोड",
+    "care": "केयर",
+    "loan": "लोन",
+    "deposit": "डिपॉजिट",
+    "appointment": "अपॉइंटमेंट",
+    "patient": "पेशेंट",
+    "nurse": "नर्स",
+    "test": "टेस्ट",
+    "report": "रिपोर्ट",
+    "driver": "ड्राइवर",
+    "order": "ऑर्डर",
+    "cancel": "कैंसिल",
+    "refund": "रिफंड",
+    "ok": "ठीक",
+    "please": "कृपया",
+    "sir": "सर",
+    "lakh": "लाख",
+    "crore": "करोड़",
+    "blood": "ब्लड",
+    "fee": "फीस",
+    "fees": "फीस",
+    "charge": "चार्ज",
+    "charges": "चार्ज",
 }
 
 
@@ -381,9 +438,12 @@ def normalize_whisper_to_devanagari(text: str, mode: str = "compound") -> str:
     # Translate Devanagari numerals to ASCII digits first
     t = text.translate(_DEV_DIG)
 
-    # 1. Normalize currency symbols/prefixes/suffixes (₹15,000, Rs. 15,000, 15,000/-, INR 15000)
-    t = re.sub(r"(?:₹|rs\.?|inr)\s*(\d+(?:,\d+)*(?:\.\d+)?)", r"\1 रुपये", t, flags=re.IGNORECASE)
-    t = re.sub(r"(\d+(?:,\d+)*(?:\.\d+)?)\s*(?:₹|/-|rs\.?|inr)", r"\1 रुपये", t, flags=re.IGNORECASE)
+    # Clean standalone or trailing currency slashes (e.g. 500/- or रुपये/-)
+    t = re.sub(r"/\s*-", "", t)
+
+    # 1. Normalize currency symbols/prefixes/suffixes (₹15,000, Rs. 15,000, 15,000/-, INR 15000, 500 rupees)
+    t = re.sub(r"(?:₹|\b(?:rs\.?|inr|rupees?)\b)\s*(\d+(?:,\d+)*(?:\.\d+)?)", r"\1 रुपये", t, flags=re.IGNORECASE)
+    t = re.sub(r"(\d+(?:,\d+)*(?:\.\d+)?)\s*(?:₹|\b(?:rs\.?|inr|rupees?)\b)", r"\1 रुपये", t, flags=re.IGNORECASE)
 
     # 2. Normalize percentage symbol (% -> प्रतिशत)
     t = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 प्रतिशत", t)
@@ -396,14 +456,35 @@ def normalize_whisper_to_devanagari(text: str, mode: str = "compound") -> str:
                 parts = raw.split(".")
                 int_part = int(parts[0]) if parts[0] else 0
                 dec_words = " ".join(UNITS_0_TO_99[int(d)] for d in parts[1])
+                if mode == "digits":
+                    int_words = " ".join(UNITS_0_TO_99[int(d)] for d in str(int_part))
+                    return f"{int_words} दशमलव {dec_words} रुपये".strip()
                 return f"{number_to_hindi(int_part)} दशमलव {dec_words} रुपये".strip()
+            if mode == "digits":
+                return " ".join(UNITS_0_TO_99[int(d)] for d in raw) + " रुपये"
             return number_to_hindi(int(raw)) + " रुपये"
         except Exception:
             return m.group()
 
     t = re.sub(r"(\d+(?:,\d+)*(?:\.\d+)?)\s*रुपये", _repl_amount, t)
 
-    # 4. Numerals with commas (Indian/Western grouping, e.g. 1,50,000 or 66,000)
+    # 4. Numerals with commas AND decimals (e.g. 1,50,000.50) -> must run before plain comma integers!
+    def _repl_comma_decimals(m: re.Match) -> str:
+        parts = m.group().split(".")
+        int_raw = parts[0].replace(",", "")
+        try:
+            int_part = int(int_raw) if int_raw else 0
+            dec_words = " ".join(UNITS_0_TO_99[int(d)] for d in parts[1])
+            if mode == "digits":
+                int_words = " ".join(UNITS_0_TO_99[int(d)] for d in str(int_part))
+                return f"{int_words} दशमलव {dec_words}".strip()
+            return f"{number_to_hindi(int_part)} दशमलव {dec_words}".strip()
+        except Exception:
+            return m.group()
+
+    t = re.sub(r"\b\d{1,3}(?:,\d+)+\.\d+\b", _repl_comma_decimals, t)
+
+    # 5. Numerals with commas (Indian/Western grouping, e.g. 1,50,000 or 66,000)
     def _repl_commas(m: re.Match) -> str:
         raw = m.group().replace(",", "")
         try:
@@ -415,19 +496,22 @@ def normalize_whisper_to_devanagari(text: str, mode: str = "compound") -> str:
 
     t = re.sub(r"\b\d{1,3}(?:,\d+)+\b", _repl_commas, t)
 
-    # 5. Decimal numerals (e.g. 7.5 or 2.5) -> सात दशमलव पाँच
+    # 6. Plain decimal numerals (e.g. 7.5 or 2.5) -> सात दशमलव पाँच
     def _repl_decimals(m: re.Match) -> str:
         parts = m.group().split(".")
         try:
             int_part = int(parts[0]) if parts[0] else 0
             dec_words = " ".join(UNITS_0_TO_99[int(d)] for d in parts[1])
+            if mode == "digits":
+                int_words = " ".join(UNITS_0_TO_99[int(d)] for d in str(int_part))
+                return f"{int_words} दशमलव {dec_words}".strip()
             return f"{number_to_hindi(int_part)} दशमलव {dec_words}".strip()
         except Exception:
             return m.group()
 
     t = re.sub(r"\b\d+\.\d+\b", _repl_decimals, t)
 
-    # 6. Standalone numerals (cardinal vs digit-by-digit)
+    # 7. Standalone numerals (cardinal vs digit-by-digit)
     def _repl_digits(m: re.Match) -> str:
         raw = m.group()
         try:
@@ -443,7 +527,7 @@ def normalize_whisper_to_devanagari(text: str, mode: str = "compound") -> str:
 
     t = re.sub(r"\b\d+\b", _repl_digits, t)
 
-    # 7. Convert common English brand/bank/common acronyms and loanwords to Devanagari
+    # 8. Convert common English brand/bank/common acronyms and loanwords to Devanagari
     tokens = t.split()
     converted: list[str] = []
     for tok in tokens:

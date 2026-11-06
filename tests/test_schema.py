@@ -87,3 +87,13 @@ gap_ms: 400
     # Test registry lookups
     assert get_tts("omnivoice") is not None
     assert get_asr("whisper") is not None
+
+
+def test_min_sec_duration_validation(tmp_path: Path):
+    rec_short = make_record(tmp_path, dur=2.0)
+    # Default (min_sec=None) passes
+    assert validate_record(rec_short, tmp_path) == []
+
+    # With min_sec=10.0, short clip fails
+    issues = validate_record(rec_short, tmp_path, min_sec=10.0)
+    assert any("minimum required is 10.0s" in iss for iss in issues)

@@ -36,12 +36,15 @@ def compose_sessions(
     out_audio_dir: str | Path,
     gap_ms: int = 350,
     min_sec: float = 10.0,
-    max_sec: float = 55.0,
+    max_sec: float = 30.0,
+    hard_max_sec: float = 60.0,
     sample_rate: int = 24000,
+    enforce_min_sec: bool = False,
 ) -> list[dict[str, Any]]:
-    """Join consecutive clips of ONE speaker into 10-55 s sessions separated by digital silence.
+    """Join consecutive clips of ONE speaker into 10-30s sessions (hard limit 60s) separated by digital silence.
     
     Produces exact sentence offsets (hi_start, hi_end). Never crossfades.
+    Uses lookahead packing to avoid trailing runt clips (< min_sec).
     """
     out_dir = Path(out_audio_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -56,38 +59,49 @@ def compose_sessions(
     silence = np.zeros(gap_samples, dtype=np.float32)
     gap_sec = round(gap_ms / 1000.0, 3)
 
+    def _batch_dur(batch: list[dict[str, Any]]) -> float:
+        if not batch:
+            return 0.0
+        return sum(float(c.get("duration", 0.0)) for c in batch) + max(0, len(batch) - 1) * gap_sec
+
     final_records: list[dict[str, Any]] = []
 
     for sp_id, clips in speaker_groups.items():
+        if not clips:
+            continue
+
+        total_speaker_dur = _batch_dur(clips)
+        if total_speaker_dur < min_sec and enforce_min_sec:
+            continue
+
         session_idx = 1
-        current_batch: list[dict[str, Any]] = []
-        current_dur = 0.0
+        rem = list(clips)
 
-        for clip in clips:
-            c_dur = float(clip.get("duration", 0.0))
-            projected = current_dur + (gap_sec if current_batch else 0.0) + c_dur
-            if current_batch and projected > max_sec:
-                # Flush current batch if adding this clip exceeds max_sec
-                rec = _build_session(
-                    current_batch,
-                    sp_id,
-                    session_idx,
-                    out_dir,
-                    silence,
-                    gap_ms,
-                    sample_rate,
-                )
-                final_records.append(rec)
-                session_idx += 1
-                current_batch = [clip]
-                current_dur = c_dur
-            else:
-                current_batch.append(clip)
-                current_dur = projected
+        while rem:
+            batch = [rem.pop(0)]
+            while rem:
+                next_dur = _batch_dur(batch + [rem[0]])
+                if next_dur <= max_sec:
+                    batch.append(rem.pop(0))
+                else:
+                    # Adding next clip exceeds max_sec. Check if remainder is a runt (< min_sec).
+                    rem_dur = _batch_dur(rem)
+                    if rem_dur < min_sec:
+                        # Remainder is a runt. Try to absorb into batch if <= hard_max_sec.
+                        combined_dur = _batch_dur(batch + rem)
+                        if combined_dur <= hard_max_sec:
+                            batch.extend(rem)
+                            rem.clear()
+                            break
+                        else:
+                            if _batch_dur(batch + [rem[0]]) <= hard_max_sec:
+                                batch.append(rem.pop(0))
+                            break
+                    else:
+                        break
 
-        if current_batch:
             rec = _build_session(
-                current_batch,
+                batch,
                 sp_id,
                 session_idx,
                 out_dir,
@@ -96,6 +110,7 @@ def compose_sessions(
                 sample_rate,
             )
             final_records.append(rec)
+            session_idx += 1
 
     return final_records
 
@@ -117,7 +132,7 @@ def _build_session(
     sentence_records: list[dict[str, Any]] = []
     pipeline_parts: list[dict[str, Any]] = []
 
-    current_time_sec = 0.0
+    current_samples = 0
 
     for i, clip in enumerate(clips):
         raw_p = clip.get("audio_path") or clip.get("audio")
@@ -133,23 +148,23 @@ def _build_session(
 
         if i > 0:
             audio_parts.append(silence)
-            current_time_sec = round(current_time_sec + (gap_ms / 1000.0), 3)
+            current_samples += len(silence)
 
-        start_t = round(current_time_sec, 3)
-        clip_dur = len(y) / sample_rate
-        end_t = round(start_t + clip_dur, 3)
-        current_time_sec = end_t
+        start_t = round(current_samples / sample_rate, 3)
+        current_samples += len(y)
+        end_t = round(current_samples / sample_rate, 3)
 
         audio_parts.append(y)
 
-        # Sentences metadata
-        hi_text = clip.get("hi_text") or (clip.get("sentences", [{}])[0].get("hi_text", ""))
+        # Sentences metadata (preserving any pre-existing translation)
+        sent_meta = clip.get("sentences", [{}])[0] if clip.get("sentences") else {}
+        hi_text = clip.get("hi_text") or sent_meta.get("hi_text", "")
         sentence_records.append({
             "hi_text": hi_text,
             "hi_start": start_t,
             "hi_end": end_t,
-            "en_text": "",
-            "en_alt": [],
+            "en_text": sent_meta.get("en_text", ""),
+            "en_alt": list(sent_meta.get("en_alt", [])),
         })
 
         pipeline_parts.append({

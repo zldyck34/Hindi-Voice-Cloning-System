@@ -237,3 +237,46 @@ def test_real_errors_are_strictly_rejected():
     assert decide(chk2)[0] is False  # Must reject!
 
 
+def test_hindi_orthographic_and_inflection_variants():
+    # Negation variant: नहीं vs नही
+    assert key_hit("नहीं", "मैं आज नही आऊंगा")
+    assert key_hit("नही", "मैं आज नहीं आऊंगा")
+
+    # Verbal and grammatical variants
+    assert key_hit("गई", "ट्रेन चली गयी")
+    assert key_hit("हुई", "बातचीत हुयी")
+    assert key_hit("गए", "वे चले गये")
+    assert key_hit("आए", "अतिथि आये")
+    assert key_hit("नई", "नयी नीति")
+    assert key_hit("चाहिए", "मुझे सहायता चाहिये")
+    assert key_hit("किए", "काम पूरे किये")
+    assert key_hit("लिए", "आपके लिये")
+
+
+def test_bidirectional_acronym_and_institution_expansion():
+    # Key span is acronym -> transcript has full Hindi name or English acronym
+    assert key_hit("आईआईटी", "भारतीय प्रौद्योगिकी संस्थान में नामांकन शुरू है।")
+    assert key_hit("आईआईटी", "IIT में नामांकन शुरू है।")
+    assert key_hit("एम्स", "अखिल भारतीय आयुर्विज्ञान संस्थान में जांच होगी।")
+    assert key_hit("एम्स", "AIIMS में जांच होगी।")
+    assert key_hit("एनटीए", "National Testing Agency ने परिणाम घोषित किया।")
+
+
+def test_currency_and_english_units_whisper_normalization():
+    # Trailing slash in currency: ₹1,50,000/-
+    norm_slash = normalize_whisper_to_devanagari("कुल ₹1,50,000/- जमा हुए।")
+    assert "रुपये" in norm_slash
+    assert "/-" not in norm_slash
+
+    # English loanwords for Indian units: 50 lakh, 2 crore, 10 percent
+    chk = check_clip("पचास लाख रुपये", ["पचास लाख"], "50 lakh rupees")
+    assert chk["all_keys"] is True
+
+    chk2 = check_clip("दो करोड़ रुपये", ["दो करोड़"], "2 crore rupees")
+    assert chk2["all_keys"] is True
+
+    # Time expressions: साढ़े पाँच बजे vs 5:30 बजे
+    assert key_hit("साढ़े पाँच बजे", "गाड़ी 5:30 बजे आएगी")
+    assert key_hit("साढ़े पांच बजे", "गाड़ी 5:30 बजे आएगी")
+
+

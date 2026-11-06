@@ -129,6 +129,7 @@ def validate_record(
     stage: str = "synth",
     sample_rate: int = 24000,
     max_sec: float = 60.0,
+    min_sec: float | None = None,
 ) -> list[str]:
     """Validate a single record against PS rules.
     
@@ -141,7 +142,7 @@ def validate_record(
     def bad(msg: str) -> None:
         issues.append(f"{rid}: {msg}")
 
-    for k in ("id", "audio", "duration", "source", "sentences", "hi_words", "translation_method"):
+    for k in ("id", "audio", "duration", "speaker_id", "source", "sentences", "hi_words", "translation_method"):
         if k not in rec:
             bad(f"missing field '{k}'")
     if issues:
@@ -172,6 +173,8 @@ def validate_record(
         dur = info.frames / info.samplerate
         if abs(dur - rec["duration"]) > 0.05:
             bad(f"duration field {rec['duration']} differs from the file ({dur:.3f}s)")
+        if min_sec is not None and dur < min_sec:
+            bad(f"clip is {dur:.2f}s, minimum required is {min_sec:.1f}s")
         if dur > max_sec:
             bad(f"clip is {dur:.1f}s, limit is {max_sec}s")
 
@@ -210,9 +213,11 @@ def validate_manifest(
     path: str | Path,
     audio_root: str | Path = ".",
     stage: str = "synth",
+    min_sec: float | None = None,
+    max_sec: float = 60.0,
     **kw: Any,
 ) -> dict[str, Any]:
-    """Validate entire manifest JSONL, checking IDs and audio files."""
+    """Validate entire manifest JSONL, checking IDs, duration bounds, and audio format."""
     recs = read_jsonl(path)
     issues: list[str] = []
     seen: set[str] = set()
@@ -222,6 +227,6 @@ def validate_manifest(
             issues.append(f"{rid}: duplicate id")
         if rid:
             seen.add(rid)
-        issues += validate_record(r, audio_root, stage, **kw)
+        issues += validate_record(r, audio_root, stage, min_sec=min_sec, max_sec=max_sec, **kw)
     hours = sum(float(r.get("duration", 0.0)) for r in recs) / 3600.0
     return {"records": len(recs), "hours": round(hours, 4), "issues": issues}

@@ -29,7 +29,11 @@ class WhisperASR(ASR):
         else:
             self.device = device
 
-        is_cuda = "cuda" in str(self.device)
+        is_cuda = (
+            "cuda" in str(self.device)
+            or isinstance(self.device, int)
+            or (hasattr(torch, "device") and isinstance(self.device, torch.device) and self.device.type == "cuda")
+        )
         torch_dtype = torch.float16 if is_cuda else torch.float32
 
         # Hardware optimizations for Ampere / Ada Lovelace / Hopper (L4, A100, RTX 4090)
@@ -53,19 +57,46 @@ class WhisperASR(ASR):
     def transcribe(self, audio: np.ndarray, sr: int = 24000) -> str:
         import torch
 
+        if audio is None or len(audio) == 0:
+            return ""
+
         audio_float = np.asarray(audio, dtype=np.float32)
+        if not np.isfinite(audio_float).all():
+            return ""
+
         if audio_float.ndim > 1:
             audio_float = audio_float.mean(axis=1)
+
+        # Skip ultra-short or near-silent clips that can crash Whisper feature extractor
+        if len(audio_float) < int(sr * 0.1) or np.max(np.abs(audio_float)) < 1e-5:
+            return ""
 
         input_data = {"raw": audio_float, "sampling_rate": sr}
         generate_kwargs: dict[str, Any] = {
             "language": self.language,
             "task": "transcribe",
             "temperature": 0.0,
+            "no_repeat_ngram_size": 4,
+            "max_new_tokens": 440,
+            "condition_on_previous_text": False,
+            "compression_ratio_threshold": 2.4,
+            "logprob_threshold": -1.0,
+            "no_speech_threshold": 0.6,
         }
 
-        with torch.inference_mode():
-            result = self.pipe(input_data, generate_kwargs=generate_kwargs)
+        try:
+            with torch.inference_mode():
+                result = self.pipe(input_data, generate_kwargs=generate_kwargs)
+        except torch.cuda.OutOfMemoryError:
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            try:
+                with torch.inference_mode():
+                    result = self.pipe(input_data, generate_kwargs=generate_kwargs)
+            except Exception:
+                return ""
+        except Exception:
+            return ""
 
         if isinstance(result, dict):
             return str(result.get("text", "")).strip()
@@ -80,26 +111,67 @@ class WhisperASR(ASR):
         """Transcribe multiple audio clips in parallel with batched GPU forward passes."""
         import torch
 
+        if not audios:
+            return []
+
+        # Validate and prepare inputs
+        valid_indices = []
         inputs = []
-        for a in audios:
+        for idx, a in enumerate(audios):
+            if a is None or len(a) == 0:
+                continue
             af = np.asarray(a, dtype=np.float32)
+            if not np.isfinite(af).all():
+                continue
             if af.ndim > 1:
                 af = af.mean(axis=1)
+            if len(af) < int(sr * 0.1) or np.max(np.abs(af)) < 1e-5:
+                continue
             inputs.append({"raw": af, "sampling_rate": sr})
+            valid_indices.append(idx)
+
+        out = [""] * len(audios)
+        if not inputs:
+            return out
 
         generate_kwargs: dict[str, Any] = {
             "language": self.language,
             "task": "transcribe",
             "temperature": 0.0,
+            "no_repeat_ngram_size": 4,
+            "max_new_tokens": 440,
+            "condition_on_previous_text": False,
+            "compression_ratio_threshold": 2.4,
+            "logprob_threshold": -1.0,
+            "no_speech_threshold": 0.6,
         }
 
-        with torch.inference_mode():
-            results = self.pipe(inputs, batch_size=batch_size, generate_kwargs=generate_kwargs)
+        try:
+            with torch.inference_mode():
+                results = self.pipe(inputs, batch_size=batch_size, generate_kwargs=generate_kwargs)
+            for orig_idx, r in zip(valid_indices, results):
+                if isinstance(r, dict):
+                    out[orig_idx] = str(r.get("text", "")).strip()
+                else:
+                    out[orig_idx] = str(r).strip()
+        except torch.cuda.OutOfMemoryError:
+            # On batch OOM, clear cache and fall back to sequential item-by-item processing
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            for orig_idx, inp in zip(valid_indices, inputs):
+                try:
+                    with torch.inference_mode():
+                        res = self.pipe(inp, generate_kwargs=generate_kwargs)
+                    out[orig_idx] = str(res.get("text", "") if isinstance(res, dict) else res).strip()
+                except Exception:
+                    out[orig_idx] = ""
+        except Exception:
+            for orig_idx, inp in zip(valid_indices, inputs):
+                try:
+                    with torch.inference_mode():
+                        res = self.pipe(inp, generate_kwargs=generate_kwargs)
+                    out[orig_idx] = str(res.get("text", "") if isinstance(res, dict) else res).strip()
+                except Exception:
+                    out[orig_idx] = ""
 
-        out = []
-        for r in results:
-            if isinstance(r, dict):
-                out.append(str(r.get("text", "")).strip())
-            else:
-                out.append(str(r).strip())
         return out

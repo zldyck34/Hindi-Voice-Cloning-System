@@ -35,7 +35,7 @@ digit_chunk: 0                 # 0 = off (optional comma insertion every N digit
 
 # Audio Composition & Limits
 gap_ms: 350                    # ms of digital silence between sentences
-session_sec: [10.0, 55.0]      # min and max session duration when composed
+session_sec: [10.0, 30.0]      # min and max session duration when composed (strictly 10-30s)
 max_hours: 200.0               # PS hard limit is 200 hours
 sample_rate: 24000
 save_rejected: false

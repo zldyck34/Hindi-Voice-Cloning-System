@@ -136,22 +136,40 @@ def run_synthesis(
             stats["attempts"] += 1
             t0 = time.time()
 
-            # 1. Synthesize audio
-            y_raw = synth.synthesize(tts_text, voice.file, voice.text, seed=seed)
+            # 1. Synthesize audio with OOM resilience
+            synth_err = None
+            try:
+                y_raw = synth.synthesize(tts_text, voice.file, voice.text, seed=seed)
+            except Exception as e:
+                synth_err = e
+                try:
+                    import torch
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                except Exception:
+                    pass
+                time.sleep(0.5)
+                y_raw = None
+
             gen_sec = time.time() - t0
 
-            # 2. Trim low-level tails and lead-ins BEFORE ASR check
-            y = trim_silence_and_tails(
-                y_raw,
-                sr=cfg.sample_rate,
-                db_thresh=cfg.trim_speech_db,
-                margin_ms=cfg.trim_margin_ms,
-                max_sec=cfg.max_clip_sec,
-            )
-            dur = len(y) / cfg.sample_rate
-
-            # 3. Audio sanity and rate checks
-            silent_or_bad, len_reason = is_silent_or_invalid_len(y, cfg.sample_rate, min_sec=0.3, max_sec=cfg.max_clip_sec)
+            if y_raw is None or len(y_raw) == 0 or not np.isfinite(y_raw).all():
+                silent_or_bad = True
+                len_reason = f"synthesis error: {synth_err}" if synth_err else "synthesized audio is empty or non-finite"
+                dur = 0.0
+                y = np.zeros(0, dtype=np.float32)
+            else:
+                # 2. Trim low-level tails and lead-ins BEFORE ASR check
+                y = trim_silence_and_tails(
+                    y_raw,
+                    sr=cfg.sample_rate,
+                    db_thresh=cfg.trim_speech_db,
+                    margin_ms=cfg.trim_margin_ms,
+                    max_sec=cfg.max_clip_sec,
+                )
+                dur = len(y) / cfg.sample_rate
+                # 3. Audio sanity and rate checks
+                silent_or_bad, len_reason = is_silent_or_invalid_len(y, cfg.sample_rate, min_sec=0.3, max_sec=cfg.max_clip_sec)
             rate_ok = True
             rate_reason = "ok"
             is_fake = getattr(synth, "name", "") == "fake"

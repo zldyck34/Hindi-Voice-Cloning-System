@@ -50,7 +50,7 @@ class Config:
     digit_chunk: int = 0
 
     gap_ms: int = 350
-    session_sec: tuple[float, float] = (10.0, 55.0)
+    session_sec: tuple[float, float] = (10.0, 30.0)
     max_hours: float = 200.0
 
     sample_rate: int = 24000
@@ -102,7 +102,7 @@ def load_config(path: str | Path = "config.yaml") -> Config:
     if isinstance(bounds, list):
         bounds = tuple(bounds)
 
-    session_sec = data.get("session_sec", (10.0, 55.0))
+    session_sec = data.get("session_sec", (10.0, 30.0))
     if isinstance(session_sec, list):
         session_sec = tuple(session_sec)
 

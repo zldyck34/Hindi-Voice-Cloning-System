@@ -89,3 +89,12 @@ def test_wavlm_speaker_similarity_singleton():
     ok, score = check_speaker_similarity(np.zeros(24000), np.zeros(24000), sr=24000, threshold=None)
     assert ok is True
     assert score == 1.0
+
+
+def test_keep_rule_guards_against_nan():
+    from meeseks.quality.keep_rule import decide
+    # NaN CER should never pass
+    check_nan = {"cer": float("nan"), "keys_total": 0, "all_keys": True, "missed": []}
+    keep, reason = decide(check_nan)
+    assert keep is False
+    assert "NaN" in reason

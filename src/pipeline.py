@@ -142,7 +142,7 @@ def run_pipeline(
     single_records = read_jsonl(single_manifest_p)
 
     if not no_compose and single_records:
-        # Join into 10-55 s sessions with 350 ms digital silence
+        # Join into 10-30 s sessions with 350 ms digital silence
         for r in single_records:
             r["audio_path"] = synth_dir / r["audio"]
         composed_records = compose_sessions(
@@ -151,6 +151,7 @@ def run_pipeline(
             gap_ms=cfg.gap_ms,
             min_sec=cfg.session_sec[0],
             max_sec=cfg.session_sec[1],
+            hard_max_sec=cfg.max_clip_sec,
             sample_rate=cfg.sample_rate,
         )
         write_jsonl(manifest_path, composed_records)
@@ -172,7 +173,14 @@ def run_pipeline(
         write_jsonl(manifest_path, final_records)
 
     # 9. Schema & PS Rules Validation
-    val_report = validate_manifest(manifest_path, audio_root=dataset_dir, stage="synth", sample_rate=cfg.sample_rate)
+    val_report = validate_manifest(
+        manifest_path,
+        audio_root=dataset_dir,
+        stage="synth",
+        sample_rate=cfg.sample_rate,
+        min_sec=cfg.session_sec[0] if not no_compose else None,
+        max_sec=cfg.max_clip_sec,
+    )
 
     # 10. Write REPORT.md and report.json
     report_data = {
