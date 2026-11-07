@@ -197,9 +197,10 @@ def run_synthesis(
                     # 3. Audio sanity and rate checks
                     silent_or_bad, len_reason = is_silent_or_invalid_len(y, cfg.sample_rate, min_sec=0.3, max_sec=cfg.max_clip_sec)
                 rate_ok = True
+                rate_ratio = 1.0
                 rate_reason = "ok"
                 if not silent_or_bad and voice.duration > 0 and not is_fake:
-                    rate_ok, _, rate_reason = check_speaking_rate(
+                    rate_ok, rate_ratio, rate_reason = check_speaking_rate(
                         s_text, dur, voice.text, voice.duration, bounds=cfg.rate_ratio_bounds,
                         lead_tail_silence_sec=0.15,  # the 50 ms + 100 ms digital silence added by trimming
                     )
@@ -217,11 +218,13 @@ def run_synthesis(
                     keep, reason = decide(chk, cfg.cer_limit, cfg.cer_limit_no_keys)
 
                     # 6. Optional WavLM speaker similarity check
+                    spk_sim = None
                     if keep and cfg.min_speaker_similarity is not None:
                         try:
-                            spk_ok, spk_sim = check_speaker_similarity(
+                            spk_ok, sim_val = check_speaker_similarity(
                                 y, sr=cfg.sample_rate, threshold=cfg.min_speaker_similarity, ref_path=voice.file
                             )
+                            spk_sim = float(sim_val)
                         except Exception as e:  # a model error must not abort the whole run
                             spk_ok, spk_sim = False, float("nan")
                             synth_err = f"speaker check {type(e).__name__}: {e}"
@@ -266,10 +269,17 @@ def run_synthesis(
                         voice=voice.id,
                         extra={
                             "seed": seed,
-                            "attempt": attempt,
+                            "attempt": attempt + 1,
                             "category": s_category,
+                            "sentence_id": s_id,
+                            "voice_id": voice.id,
                             "asr_text": chk["hyp"] if chk else None,
                             "cer": None if chk is None else round(chk["cer"], 4),
+                            "wer": None if chk is None else (round(float(chk["wer"]), 4) if np.isfinite(chk["wer"]) else None),
+                            "speaking_rate_ratio": round(float(rate_ratio), 4) if rate_ratio is not None else None,
+                            "speaker_similarity": round(float(spk_sim), 4) if spk_sim is not None and np.isfinite(spk_sim) else None,
+                            "gen_sec": round(gen_sec, 3),
+                            "status": "PASS",
                             "filter_reason": reason,
                             "tts": tts_info,
                             "ref_text_source": voice.text_source,

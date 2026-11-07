@@ -79,12 +79,14 @@ def main(argv: list[str] | None = None) -> int:
     p_text.add_argument("--strict-llm", action="store_true", help="Strictly enforce 100%% LLM generation (waits on rate limits, disables fallback templates)")
 
     # 7. upload-hf
-    p_hf = subparsers.add_parser("upload-hf", help="Format dataset with ordered vc_0001 IDs and upload to Hugging Face")
-    p_hf.add_argument("--repo-id", default="namang34/hindi-voice-cloning-s2st", help="Hugging Face repo ID (e.g. namang34/hindi-voice-cloning)")
+    p_hf = subparsers.add_parser("upload-hf", help="Format dataset with ordered rec-vc-000001 IDs and upload to Hugging Face")
+    p_hf.add_argument("--repo-id", default="namang34/hindi-voice-cloning-s2st", help="Hugging Face repo ID (e.g. namang34/hindi-voice-cloning-s2st)")
     p_hf.add_argument("--source-dir", default="outputs/dataset", help="Directory containing generated audio and manifest.jsonl")
-    p_hf.add_argument("--out-dir", default="outputs/hf_dataset", help="Staged dataset directory")
-    p_hf.add_argument("--prefix", default="vc_", help="ID prefix (e.g. vc_ for vc_0001)")
-    p_hf.add_argument("--digits", type=int, default=4, help="Digit padding (e.g. 4 for 0001)")
+    p_hf.add_argument("--out-dir", default="outputs/voice_cloning_dataset", help="Staged dataset directory")
+    p_hf.add_argument("--prefix", default="rec-vc-", help="ID prefix (default: rec-vc- for rec-vc-000001)")
+    p_hf.add_argument("--digits", type=int, default=6, help="Digit padding (default: 6 for 000001)")
+    p_hf.add_argument("--refs-dir", default="data/bank", help="Directory containing reference voice audio files")
+    p_hf.add_argument("--seed-texts", help="Path to seed texts file (CSV or JSONL)")
     p_hf.add_argument("--token", help="Hugging Face write token (or set HF_TOKEN env var)")
     p_hf.add_argument("--public", action="store_true", help="Make repository public (default: private)")
     p_hf.add_argument("--no-upload", action="store_true", help="Stage files locally without uploading to Hub")
@@ -180,11 +182,15 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=args.out_dir,
             prefix=args.prefix,
             digits=args.digits,
+            refs_dir=args.refs_dir,
+            seed_texts_file=args.seed_texts,
         )
         print(f"Staged Records : {stats['records']}")
         print(f"Total Duration : {stats.get('total_hours', 0.0):.2f} hours")
         print(f"ID Range       : {stats.get('first_id')} -> {stats.get('last_id')}")
         print(f"Staged Path    : {stats['out_dir']}")
+        print(f"Metadata CSV   : {stats.get('metadata_path')}")
+        print(f"Seed Texts CSV : {stats.get('seed_texts_path')}")
 
         if args.no_upload:
             print("(--no-upload flag passed: skipping upload to Hugging Face Hub)\n")

@@ -186,6 +186,20 @@ def _build_session(
     total_dur = round(len(full_audio) / sample_rate, 3)
 
     first_clip_src = clips[0].get("source", {})
+    cers = [c.get("pipeline", {}).get("cer") for c in clips if c.get("pipeline", {}).get("cer") is not None]
+    wers = [c.get("pipeline", {}).get("wer") for c in clips if c.get("pipeline", {}).get("wer") is not None]
+    rates = [c.get("pipeline", {}).get("speaking_rate_ratio") for c in clips if c.get("pipeline", {}).get("speaking_rate_ratio") is not None]
+    sims = [c.get("pipeline", {}).get("speaker_similarity") for c in clips if c.get("pipeline", {}).get("speaker_similarity") is not None]
+    gen_secs = [c.get("pipeline", {}).get("gen_sec") for c in clips if c.get("pipeline", {}).get("gen_sec") is not None]
+    attempts_list = [c.get("pipeline", {}).get("attempt", 1) for c in clips]
+
+    avg_cer = round(float(np.mean(cers)), 4) if cers else None
+    avg_wer = round(float(np.mean(wers)), 4) if wers else None
+    avg_rate = round(float(np.mean(rates)), 4) if rates else None
+    avg_sim = round(float(np.mean(sims)), 4) if sims else None
+    tot_gen = round(float(np.sum(gen_secs)), 3) if gen_secs else None
+    tot_attempts = int(np.sum(attempts_list)) if attempts_list else 1
+
     return {
         "id": session_id,
         "audio": rel_audio,
@@ -206,5 +220,12 @@ def _build_session(
         "pipeline": {
             "gap_ms": gap_ms,
             "parts": pipeline_parts,
+            "cer": avg_cer,
+            "wer": avg_wer,
+            "speaking_rate_ratio": avg_rate,
+            "speaker_similarity": avg_sim,
+            "gen_sec": tot_gen,
+            "attempts": tot_attempts,
+            "status": "PASS",
         },
     }
