@@ -31,7 +31,7 @@ def test_parse_shard():
 
 
 def test_retry_keeps_a_good_clip_and_manifest_is_valid(tmp_path: Path, synth: FakeSynth, refs, sentences):
-    cfg = Config(max_attempts=3)
+    cfg = Config(max_attempts=3, save_rejected=True)
     asr = FakeASR(synth, garble_first=[sentences[0].text])  # S1 fails once, then passes
     stats = run_synthesis(cfg, sentences, refs, synth, asr, tmp_path, progress=None)
     assert stats["kept"] == 4

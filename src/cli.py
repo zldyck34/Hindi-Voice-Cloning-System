@@ -45,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--limit", type=int, help="Limit number of (sentence, voice) pairs")
     p_run.add_argument("--max-hours", type=float, help="Override maximum hours limit")
     p_run.add_argument("--shard", help="Shard index/total (e.g. 1/4)")
+    p_run.add_argument("--retry-failed", action="store_true", help="Retry pairs that already used all attempts in an earlier run")
     p_run.add_argument("--no-compose", action="store_true", help="Keep single-sentence clips without joining")
     p_run.add_argument("--strict", action="store_true", help="Abort if any sentence violates PS text rules")
     p_run.add_argument("--dry-run", action="store_true", help="Preview voice pairing and distribution")
@@ -75,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     p_text.add_argument("--model", default="qwen/qwen-2.5-72b-instruct", help="LLM model (e.g. qwen/qwen-2.5-72b-instruct:free)")
     p_text.add_argument("--base-url", default="https://openrouter.ai/api/v1", help="OpenAI-compatible API base URL")
     p_text.add_argument("--api-key", help="API key(s), comma-separated for multi-key pool (or set OPENROUTER_API_KEY env var)")
-    p_text.add_argument("--strict-llm", action="store_true", help="Strictly enforce 100% LLM generation (waits on rate limits, disables fallback templates)")
+    p_text.add_argument("--strict-llm", action="store_true", help="Strictly enforce 100%% LLM generation (waits on rate limits, disables fallback templates)")
 
     args = parser.parse_args(argv)
 
@@ -112,10 +113,14 @@ def main(argv: list[str] | None = None) -> int:
             no_compose=args.no_compose,
             strict=args.strict,
             dry_run=args.dry_run,
+            retry_failed=args.retry_failed,
         )
         return 0
 
     if args.command == "validate":
+        if not Path(args.manifest).exists():
+            print(f"FAILED  : manifest not found: {args.manifest}")
+            return 1
         report = validate_manifest(path=args.manifest, audio_root=args.audio_root, stage=args.stage)
         print(f"\n--- Manifest Validation ({args.stage} stage) ---")
         print(f"Records : {report['records']}")
@@ -125,6 +130,9 @@ def main(argv: list[str] | None = None) -> int:
             for issue in report["issues"][:30]:
                 print(f"  - {issue}")
             return 1
+        if report["records"] == 0:
+            print("FAILED  : manifest has no records.")
+            return 1
         print("PASSED  : Manifest strictly complies with Problem Statement rules.\n")
         return 0
 
@@ -133,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
             create_qa_sample(manifest_path=args.manifest, out_dir=args.out_dir, sample_size=args.size)
             return 0
         if args.qa_command == "tally":
-            res = tally_error_rate_bound(csv_path=args.csv)
+            tally_error_rate_bound(csv_path=args.csv)
             return 0
 
     if args.command == "generate-text":

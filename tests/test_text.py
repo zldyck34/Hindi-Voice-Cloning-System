@@ -30,6 +30,15 @@ def test_spelling_variants_match_exactly_after_normalisation():
     assert hit == tot == 2
 
 
+def test_whisper_rupee_spellings_match_amount_keys():
+    # Whisper writes "rupees" as रुपे / रूपे; amount keys use रुपये (seen on real OmniVoice + Whisper runs).
+    assert norm("रुपे") == norm("रूपे") == norm("रुपये")
+    assert key_hit("पौने पाँच लाख रुपये", "बिल पौने 5 लाख रुपे बताया गया")
+    assert key_hit("सात हज़ार आठ सौ रुपये", "मतलब 7,800 रूपे बताया")
+    # A different amount must still fail
+    assert not key_hit("सात हज़ार आठ सौ रुपये", "मतलब 7,900 रूपे बताया")
+
+
 def test_latin_spellings_and_digits_are_accepted():
     assert key_hit("टाटा|tata", "Tata Consultancy")
     assert key_hit("9876543210", "मेरा नंबर 98765 43210 है")

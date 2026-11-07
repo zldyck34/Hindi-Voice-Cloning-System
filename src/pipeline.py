@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import sys
 import time
 from dataclasses import asdict
@@ -12,7 +14,7 @@ from .audio.compose import compose_sessions
 from .config import Config, load_config
 from .registry import get_asr, get_text_source, get_tts
 from .schema import read_jsonl, validate_manifest, write_jsonl
-from .synth import run_synthesis
+from .synth import parse_shard, run_synthesis
 from .text.rules import text_issues
 from .voices.assign import assign_voices
 from .voices.bank import load_bank
@@ -44,6 +46,7 @@ def run_pipeline(
     dry_run: bool = False,
     synth: Any = None,
     asr: Any = None,
+    retry_failed: bool = False,
 ) -> dict[str, Any]:
     """Execute complete end-to-end data pipeline."""
     if cfg is None:
@@ -95,7 +98,7 @@ def run_pipeline(
     # 5. Dry-run voice assignment preview
     if dry_run:
         pairs = assign_voices(valid_sentences, refs, per_sentence=per_sentence, balance_by="speaker", seed=cfg.seed_base)
-        if limit:
+        if limit is not None:
             pairs = pairs[:limit]
         print(f"\n--- Voice Assignment Preview (Dry-Run) ---")
         print(f"Valid Sentences: {len(valid_sentences)}")
@@ -131,6 +134,7 @@ def run_pipeline(
         balance_by="speaker",
         limit=limit,
         shard=shard,
+        retry_failed=retry_failed,
     )
 
     # 8. Composition & Output Dataset Stage
@@ -153,14 +157,14 @@ def run_pipeline(
             max_sec=cfg.session_sec[1],
             hard_max_sec=cfg.max_clip_sec,
             sample_rate=cfg.sample_rate,
+            # Shards compose separately; tag ids so merged shards never collide (ses-<spk>-s1of4-0001)
+            id_tag="s{}of{}".format(*parse_shard(shard)) if shard else "",
         )
         write_jsonl(manifest_path, composed_records)
     else:
         # Keep single clips directly
         dataset_audio = dataset_dir / "audio"
         dataset_audio.mkdir(parents=True, exist_ok=True)
-        import os
-        import shutil
 
         final_records = []
         for r in single_records:
@@ -212,6 +216,7 @@ def run_pipeline(
 - **Clips Kept**: {synth_stats['kept']}
 - **Clips Failed**: {synth_stats['failed']}
 - **Pairs Skipped (Resumed)**: {synth_stats['skipped']}
+- **Pairs Skipped (Failed Earlier, use --retry-failed)**: {synth_stats.get('skipped_failed', 0)}
 - **Total Attempts**: {synth_stats['attempts']}
 - **Attempts per Kept Clip**: {synth_stats['attempts_per_kept']}
 - **First-Try Pass Rate**: {round((synth_stats.get('first_try_rate') or 0.0) * 100, 1)}%
@@ -225,9 +230,7 @@ def run_pipeline(
 
     report_md += f"""
 ## Schema & Audio Compliance
-- **Mono 16-bit 24 kHz WAV**: Verified
-- **Duration <= 60s**: Verified
-- **Sentence-final Punctuation & Script Constraints**: Verified
+- **Mono 16-bit 24 kHz WAV, duration <= 60s, sentence-final punctuation & script rules**: {"Verified" if not val_report["issues"] else f"FAILED ({len(val_report['issues'])} issues, listed below)"}
 - **Issues Found**: {len(val_report['issues'])}
 """
     if val_report["issues"]:

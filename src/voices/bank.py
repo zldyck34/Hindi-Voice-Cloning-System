@@ -54,16 +54,34 @@ class Reference:
 
 
 def _resolve(file_path: str, bank_dir: Path) -> str:
+    """Locate a bank clip. The bank's own folder is searched before the current directory, so a
+    stale file elsewhere can't shadow it; paths written relative to another folder (e.g.
+    'data/bank/wavs/x.wav', written by an older build-bank) are found by their tail under the bank folder."""
     # Normalize backslashes to forward slashes for cross-platform POSIX (Linux/Colab) compatibility
     normalized = str(file_path).replace("\\", "/")
     p = Path(normalized)
     if p.is_absolute() and p.exists():
         return str(p)
-    for base in (Path.cwd(), bank_dir, bank_dir.parent):
-        candidate = base / p
+    if not p.is_absolute():
+        for base in (bank_dir, bank_dir.parent, Path.cwd()):
+            candidate = base / p
+            if candidate.exists():
+                return str(candidate)
+    parts = p.parts
+    for k in range(1, len(parts)):
+        candidate = bank_dir.joinpath(*parts[k:])
         if candidate.exists():
             return str(candidate)
     return str(p)
+
+
+def _portable(file_path: str, bank_dir: Path) -> str:
+    """Path to store in bank.csv: relative to the CSV's folder with forward slashes when the clip
+    lives under it (so the bank works from any cwd and on Linux/Colab), else unchanged."""
+    try:
+        return Path(file_path).resolve().relative_to(bank_dir.resolve()).as_posix()
+    except (ValueError, OSError):
+        return str(file_path)
 
 
 def load_bank(bank_path: str | Path) -> list[Reference]:
@@ -74,10 +92,21 @@ def load_bank(bank_path: str | Path) -> list[Reference]:
     refs: list[Reference] = []
     with open(bank_path, "r", newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
-        for row in reader:
-            raw_file = row.get("file", "") or row.get("wav", "")
+        seen_ids: set[str] = set()
+        for line_no, row in enumerate(reader, 2):
+            raw_file = (row.get("file") or row.get("wav") or "").strip()
+            if not raw_file:
+                raise ValueError(f"{bank_path}:{line_no}: empty 'file' column")
             resolved_file = _resolve(raw_file, bank_path.parent)
-            rid = row.get("id") or Path(raw_file).stem
+            rid = row.get("id") or Path(raw_file.replace("\\", "/")).stem
+            if rid in seen_ids:
+                raise ValueError(f"{bank_path}:{line_no}: duplicate reference id '{rid}'")
+            seen_ids.add(rid)
+            raw_dur = (row.get("duration") or "").strip()
+            try:
+                duration = float(raw_dur) if raw_dur else 0.0
+            except ValueError:
+                raise ValueError(f"{bank_path}:{line_no}: duration must be seconds as a number, got {raw_dur!r}") from None
             speaker = row.get("speaker") or row.get("speaker_id") or rid.split("_")[0]
             refs.append(
                 Reference(
@@ -93,8 +122,9 @@ def load_bank(bank_path: str | Path) -> list[Reference]:
                     district=row.get("district", "") or "",
                     source=row.get("source", "") or "",
                     consent=row.get("consent", "") or "",
-                    duration=float(row["duration"]) if row.get("duration") else 0.0,
+                    duration=duration,
                     notes=row.get("notes", "") or "",
+                    extra={"raw_file": raw_file},
                 )
             )
     if not refs:
@@ -108,10 +138,16 @@ def save_bank(bank_path: str | Path, refs: list[Reference]) -> None:
     bank_path.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     for ref in refs:
+        # Keep the path exactly as it was written in the CSV when unchanged; otherwise store it portably
+        raw = (ref.extra or {}).get("raw_file")
+        if raw and _resolve(raw, bank_path.parent) == ref.file:
+            file_col = raw
+        else:
+            file_col = _portable(ref.file, bank_path.parent)
         rows.append({
             "id": ref.id,
             "speaker": ref.speaker,
-            "file": ref.file,
+            "file": file_col,
             "text": ref.text,
             "text_source": ref.text_source,
             "language": ref.language,

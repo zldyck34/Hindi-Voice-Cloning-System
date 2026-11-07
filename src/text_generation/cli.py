@@ -20,7 +20,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default="qwen/qwen-2.5-72b-instruct", help="LLM model (e.g. qwen/qwen-2.5-72b-instruct:free)")
     parser.add_argument("--base-url", default="https://openrouter.ai/api/v1", help="OpenAI-compatible API base URL")
     parser.add_argument("--api-key", help="API key(s), comma-separated for multi-key pool (or set OPENROUTER_API_KEY env var)")
-    parser.add_argument("--strict-llm", action="store_true", help="Strictly enforce 100% LLM generation (waits on rate limits, disables fallback templates)")
+    parser.add_argument("--strict-llm", action="store_true", help="Strictly enforce 100%% LLM generation (waits on rate limits, disables fallback templates)")
 
     args = parser.parse_args(argv)
 

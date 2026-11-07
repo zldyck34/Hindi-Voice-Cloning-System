@@ -14,6 +14,7 @@ dependencies = [
     "jiwer>=4.0.0",
     "numpy>=2.5.4",
     "omnivoice>=0.2.1",
+    "openai>=1.0",
     "pyyaml>=6.0.3",
     "rapidfuzz>=3.14.6",
     "scipy>=1.18.1",
@@ -24,6 +25,7 @@ dependencies = [
 
 [project.scripts]
 meeseks = "meeseks.cli:main"
+meeseks-text = "meeseks.text_generation.cli:main"
 
 [tool.setuptools]
 packages = [

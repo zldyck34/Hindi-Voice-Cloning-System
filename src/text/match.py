@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Sequence
+from functools import lru_cache
+from typing import Any, NamedTuple, Sequence
 import numpy as np
 
 from .normalize import (
+    UNITS_0_TO_99,
     collapse_digits,
     digits_only,
     norm,
@@ -22,12 +24,39 @@ _NOFUZZY_WORDS = [
 _NOFUZZY = re.compile("|".join(re.escape(nosp(norm(w))) for w in _NOFUZZY_WORDS))
 
 
+# Every spoken number word (both spellings of 53/87 normalize to one form): keys containing one are
+# matched as whole numbers, never fuzzily and never inside a longer number.
+_NUM_WORDS = frozenset(
+    norm(w) for w in (
+        *UNITS_0_TO_99.values(), "तिरेपन", "सत्तासी", "सौ", "हज़ार", "हजार", "लाख", "करोड़", "करोड",
+        "डेढ़", "ढाई", "साढ़े", "सवा", "पौने", "दशमलव", "शून्य", "ज़ीरो", "जीरो", "छः", "छे",
+    )
+)
+
+
+def _is_num_token(tok: str) -> bool:
+    return tok in _NUM_WORDS or tok.isdigit()
+
+
+_fuzz = None
+
+
 def _fuzzy_in(a: str, tn: str, thr: int) -> bool:
-    """Approximate substring match for names and brands (6+ chars, never negations/numbers)."""
+    """Approximate substring match for names and brands (6+ chars, never negations/numbers).
+
+    The best-matching window must start with the key's first letter, so a different name that
+    merely rhymes ('मोहन वर्मा' for 'रोहन शर्मा') is not accepted.
+    """
+    global _fuzz
     if len(a) < 6 or not tn or _NOFUZZY.search(a):
         return False
-    from rapidfuzz import fuzz
-    return fuzz.partial_ratio(a, tn) >= thr
+    if _fuzz is None:
+        from rapidfuzz import fuzz
+        _fuzz = fuzz
+    if len(a) > len(tn):
+        return a[0] == tn[0] and _fuzz.ratio(a, tn) >= thr
+    al = _fuzz.partial_ratio_alignment(a, tn)
+    return al is not None and al.score >= thr and tn[al.dest_start:al.dest_start + 1] == a[0]
 
 
 ORGANIZATION_ACRONYMS: dict[str, list[str]] = {
@@ -242,8 +271,15 @@ _FRACTION_CANONICAL = [
 ]
 
 
+_HAS_ASCII_DIGIT = re.compile(r"[0-9]")
+_ASCII_DIGIT = _HAS_ASCII_DIGIT
+
+
 def canonicalize_fractions(text: str) -> str:
     """Canonicalize spoken/fractional numbers to unified Devanagari expressions."""
+    # Every pattern needs an ASCII digit or the words "पाँच सौ"; skip the 12 regexes otherwise.
+    if "पाँच सौ" not in text and not _HAS_ASCII_DIGIT.search(text):
+        return text
     t = text
     for pat, rep in _FRACTION_CANONICAL:
         t = pat.sub(rep, t)
@@ -259,7 +295,7 @@ def build_transcript_cache(transcript: str) -> dict[str, Any]:
     norm_comp = norm(trans_comp)
     norm_dig = norm(trans_dig)
 
-    return {
+    c = {
         "raw": transcript,
         "trans_comp": trans_comp,
         "trans_dig": trans_dig,
@@ -272,22 +308,53 @@ def build_transcript_cache(transcript: str) -> dict[str, Any]:
         "tokens_raw": set(norm_raw.split()),
         "tokens_comp": set(norm_comp.split()),
         "tokens_dig": set(norm_dig.split()),
+        "toks_all": (tuple(norm_raw.split()), tuple(norm_comp.split()), tuple(norm_dig.split())),
+        # Whole digit runs ('98765 43210' / 'नौ आठ ...' -> '9876543210'), so a code must match a
+        # complete number, never a piece of a longer one.
+        "digit_runs": frozenset(
+            t for x in (norm_raw, norm_comp, norm_dig) for t in collapse_digits(x).split() if t.isdigit()
+        ),
     }
+    _add_lookup_views(c)
+    return c
 
 
-def key_hit(group: str, transcript: str, fuzzy: int | None = None, _cache: dict[str, Any] | None = None) -> bool:
-    """Check if any spelling variant in group appears in transcript with false-positive guards."""
-    if _cache is not None:
-        c = _cache
-    else:
-        c = build_transcript_cache(transcript)
+def _add_lookup_views(c: dict[str, Any]) -> None:
+    """Add the combined views key_hit needs, so they are built once per transcript, not per key."""
+    if "toks_all" not in c:  # cache built by an older caller
+        c["toks_all"] = tuple(tuple(norm(c[k]).split()) for k in ("raw", "trans_comp", "trans_dig"))
+        c["digit_runs"] = frozenset(
+            t for k in ("raw", "trans_comp", "trans_dig") for t in collapse_digits(norm(c[k])).split() if t.isdigit()
+        )
+    c["all_tns"] = (c["tn_raw"], c["tn_comp"], c["tn_dig"])
+    c["all_dgs"] = (c["dg_raw"], c["dg_comp"], c["dg_dig"])
+    c["all_tokens"] = c["tokens_raw"] | c["tokens_comp"] | c["tokens_dig"]
 
-    all_tns = (c["tn_raw"], c["tn_comp"], c["tn_dig"])
-    all_dgs = (c["dg_raw"], c["dg_comp"], c["dg_dig"])
-    all_tokens = c["tokens_raw"] | c["tokens_comp"] | c["tokens_dig"]
 
-    # Collect all explicit alternatives and their automatic expansions
-    variants = []
+_PAREN_BLOCK = re.compile(r"\(.*?\)")
+_PAREN_INNER = re.compile(r"\((.*?)\)")
+_AMOUNT_WORD = re.compile(r"लाख|करोड़|करोड|हज़ार|हजार|सौ|रुपये")
+_PURE_NUMERAL = re.compile(r"[0-9 ,]+")
+_NON_DIGIT = re.compile(r"\D")
+
+
+class _Variant(NamedTuple):
+    """Everything key_hit needs about one spelling variant; depends only on the variant text."""
+    code_digits: str | None   # digit run to look for when it is a code (PIN/OTP/PNR, >= 4 digits)
+    pure_digits: str          # digits of a pure numeral like "12,345" (else "")
+    single_word: bool         # exactly one normalized word -> short forms need whole-token matches
+    norm_a: str
+    na_nosp: str
+    na_comp: str
+    na_dig: str
+    is_dev: bool              # contains Devanagari -> eligible for fuzzy matching
+    numeric: bool             # contains a number word/digit -> whole-number token matching, no fuzzy
+    tok_forms: tuple          # token tuples of the plain/compound/digit forms (numeric variants)
+
+
+def _expand_group(group: str) -> list[str]:
+    """All explicit alternatives in 'a|b|c' plus their automatic expansions."""
+    variants: list[str] = []
     for raw_alt in group.split("|"):
         alt_clean = raw_alt.strip()
         if not alt_clean:
@@ -295,12 +362,12 @@ def key_hit(group: str, transcript: str, fuzzy: int | None = None, _cache: dict[
         variants.append(alt_clean)
 
         # 1. Base name without parenthetical annotations
-        base_clean = re.sub(r"\(.*?\)", "", alt_clean).strip()
+        base_clean = _PAREN_BLOCK.sub("", alt_clean).strip()
         if base_clean and base_clean != alt_clean:
             variants.append(base_clean)
 
-        # 2. Extract acronyms/names inside parentheses e.g. '(एम्स)' -> 'एम्स'
-        for ins in re.findall(r"\((.*?)\)", alt_clean):
+        # 2. Acronyms/names inside parentheses e.g. '(एम्स)' -> 'एम्स'
+        for ins in _PAREN_INNER.findall(alt_clean):
             if ins.strip():
                 variants.append(ins.strip())
 
@@ -316,49 +383,103 @@ def key_hit(group: str, transcript: str, fuzzy: int | None = None, _cache: dict[
         for num_k, num_vars in NUMBER_VARIANTS.items():
             if num_k in alt_clean or num_k in base_clean:
                 variants.extend(num_vars)
+    return variants
 
-    for a in variants:
+
+@lru_cache(maxsize=16384)
+def _group_variants(group: str) -> tuple[_Variant, ...]:
+    """Expanded + pre-normalized variants for a key group (keys repeat across retries, so cache)."""
+    out: list[_Variant] = []
+    seen: set[str] = set()
+    for a in _expand_group(group):
+        if a in seen:  # a repeated variant cannot change an any()-style result
+            continue
+        seen.add(a)
         digits_a = digits_only(a)
-        # Check digit sequence matching (PINs, OTPs, PNRs, accounts >= 4 digits, never single digits)
-        is_code = re.search(r"लाख|करोड़|करोड|हज़ार|हजार|सौ|रुपये", a) is None and len(digits_a) >= 4
-        if is_code and any(digits_a in dg for dg in all_dgs):
+        is_code = _AMOUNT_WORD.search(a) is None and len(digits_a) >= 4
+        pure = _NON_DIGIT.sub("", a) if _PURE_NUMERAL.fullmatch(a) else ""
+        norm_a = norm(a)
+        nc = norm(normalize_whisper_to_devanagari(a, mode="compound"))
+        nd = norm(normalize_whisper_to_devanagari(a, mode="digits"))
+        numeric = any(_is_num_token(t) for t in norm_a.split()) or any(ch.isdigit() for ch in norm_a)
+        tok_forms = tuple(dict.fromkeys(tuple(x.split()) for x in (norm_a, nc, nd) if x.split()))
+        out.append(_Variant(
+            code_digits=digits_a if is_code else None,
+            pure_digits=pure,
+            single_word=len(norm_a.split()) == 1,
+            norm_a=norm_a,
+            na_nosp=nosp(norm_a),
+            na_comp=nosp(nc),
+            na_dig=nosp(nd),
+            is_dev=_DEV.search(a) is not None,
+            numeric=numeric,
+            tok_forms=tok_forms,
+        ))
+    return tuple(out)
+
+
+def _has_whole_number(key_toks: tuple, hyp_toks: tuple) -> bool:
+    """key_toks occurs in hyp_toks and is not part of a longer number (no number word/digit right
+    before or after it), so 'दो लाख' does not match inside 'दो लाख पचास हज़ार'."""
+    k = len(key_toks)
+    first = key_toks[0]
+    # Only a number edge of the key can continue into a neighbouring number: "एक सेकंड, सही संख्या है"
+    # followed by a spoken code is fine, "दो लाख" followed by "पचास हज़ार" is not.
+    check_before, check_after = _is_num_token(first), _is_num_token(key_toks[-1])
+    for i in range(len(hyp_toks) - k + 1):
+        if hyp_toks[i] == first and hyp_toks[i:i + k] == key_toks:
+            if check_before and i and _is_num_token(hyp_toks[i - 1]):
+                continue
+            if check_after and i + k < len(hyp_toks) and _is_num_token(hyp_toks[i + k]):
+                continue
+            return True
+    return False
+
+
+def key_hit(group: str, transcript: str, fuzzy: int | None = None, _cache: dict[str, Any] | None = None) -> bool:
+    """Check if any spelling variant in group appears in transcript with false-positive guards."""
+    c = _cache if _cache is not None else build_transcript_cache(transcript)
+    if "all_tokens" not in c:  # cache built by an older caller
+        _add_lookup_views(c)
+    all_tns = c["all_tns"]
+    all_dgs = c["all_dgs"]
+    all_tokens = c["all_tokens"]
+
+    digit_runs = c["digit_runs"]
+    toks_all = c["toks_all"]
+
+    for v in _group_variants(group):
+        # Digit sequences (PINs, OTPs, PNRs, accounts >= 4 digits, never amounts or single digits):
+        # must be a complete digit run, so 56789 does not pass for 6789 nor 1000 for 100.
+        if v.code_digits is not None and v.code_digits in digit_runs:
             return True
 
         # Exact numeral matching for pure digit strings
-        if re.fullmatch(r"[0-9 ,]+", a):
-            clean_digits = re.sub(r"\D", "", a)
-            if clean_digits and (clean_digits in c["dg_raw"] or clean_digits == c["dg_comp"]):
-                return True
+        if v.pure_digits and v.pure_digits in digit_runs:
+            return True
 
-        norm_a = norm(a)
-        words_a = norm_a.split()
-        na_nosp = nosp(norm_a)
-
-        # Word boundary check for short words (<=3 chars, e.g. 'कम', 'दो', 'दस') to prevent substring collisions
-        if len(words_a) == 1 and len(na_nosp) <= 3:
-            if norm_a in all_tokens:
+        if v.numeric:
+            # Amounts, dates, times, spoken codes: whole-number token match, never fuzzy
+            if any(_has_whole_number(kt, ht) for kt in v.tok_forms for ht in toks_all):
                 return True
-        else:
-            if any(na_nosp in tn for tn in all_tns):
-                return True
+            continue
 
-        na_comp = nosp(norm(normalize_whisper_to_devanagari(a, mode="compound")))
-        if na_comp:
-            if len(words_a) == 1 and len(na_comp) <= 3:
-                if na_comp in all_tokens:
+        # Short single words (<= 3 chars, e.g. 'कम', 'दो', 'दस') must match a whole token
+        if v.single_word and len(v.na_nosp) <= 3:
+            if v.norm_a in all_tokens:
+                return True
+        elif any(v.na_nosp in tn for tn in all_tns):
+            return True
+
+        for na in (v.na_comp, v.na_dig):
+            if na:
+                if v.single_word and len(na) <= 3:
+                    if na in all_tokens:
+                        return True
+                elif any(na in tn for tn in all_tns):
                     return True
-            elif any(na_comp in tn for tn in all_tns):
-                return True
 
-        na_dig = nosp(norm(normalize_whisper_to_devanagari(a, mode="digits")))
-        if na_dig:
-            if len(words_a) == 1 and len(na_dig) <= 3:
-                if na_dig in all_tokens:
-                    return True
-            elif any(na_dig in tn for tn in all_tns):
-                return True
-
-        if fuzzy and _DEV.search(a) and any(_fuzzy_in(na_nosp, tn, fuzzy) for tn in all_tns):
+        if fuzzy and v.is_dev and any(_fuzzy_in(v.na_nosp, tn, fuzzy) for tn in all_tns):
             return True
 
     return False
@@ -377,16 +498,83 @@ def entity_score(
     return sum(hits), len(hits), hits
 
 
-def wer_cer(ref_text: str, hyp_text: str) -> tuple[float, float]:
-    """Compute Word Error Rate (WER) and Character Error Rate (CER) with collapsed digits & fractions."""
-    import jiwer
+def _canon_base(text: str) -> str:
+    return collapse_digits(norm(text))
 
-    ref_canon = canonicalize_fractions(collapse_digits(norm(ref_text)))
-    hyp_canon = canonicalize_fractions(collapse_digits(norm(hyp_text)))
+
+def _build_value_table() -> tuple[dict[str, str], Any]:
+    """Map every spoken/written form of the same number (NUMBER_VARIANTS) to one representative,
+    in normalized space, so 'डेढ़ लाख' vs '1.5 लाख' or 'साढ़े पाँच बजे' vs '5:30' cost no CER.
+
+    Forms that share a spelling (e.g. 2500 under both 'पच्चीस सौ' and 'ढाई हज़ार') are merged."""
+    parent: dict[str, str] = {}
+
+    def find(x: str) -> str:
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    keys: set[str] = set()
+    for k, variants in NUMBER_VARIANTS.items():
+        kb = _canon_base(k)
+        keys.add(kb)
+        for form in (k, *variants):
+            # Raw numerals ("5:30", "1500") reach CER only after Whisper normalization, so use the
+            # spoken forms of those; written-word forms are used as they are.
+            raw = () if _ASCII_DIGIT.search(form) else (form,)
+            for f in (*raw, normalize_whisper_to_devanagari(form, "compound"), normalize_whisper_to_devanagari(form, "digits")):
+                fb = _canon_base(f)
+                if fb:
+                    ra, rb = find(kb), find(fb)
+                    if ra != rb:
+                        parent[max(ra, rb)] = min(ra, rb)
+    groups: dict[str, list[str]] = {}
+    for f in parent:
+        groups.setdefault(find(f), []).append(f)
+    table: dict[str, str] = {}
+    for members in groups.values():
+        rep_form = min((m for m in members if m in keys), default=min(members))
+        for m in members:
+            if m != rep_form:
+                table[m] = rep_form
+    if not table:
+        return table, None
+    alts = "|".join(re.escape(f) for f in sorted(table, key=len, reverse=True))
+    return table, re.compile(rf"(?<!\S)(?:{alts})(?!\S)")
+
+
+_VALUE_TABLE, _VALUE_RE = _build_value_table()
+
+
+@lru_cache(maxsize=16384)
+def _canonical(text: str) -> str:
+    """Text as compared by WER/CER: normalized, digit runs collapsed, equal number forms unified."""
+    t = _canon_base(text)
+    return _VALUE_RE.sub(lambda m: _VALUE_TABLE[m.group()], t) if _VALUE_RE is not None else t
+
+
+_levenshtein = None
+
+
+def wer_cer(ref_text: str, hyp_text: str) -> tuple[float, float]:
+    """Compute Word Error Rate (WER) and Character Error Rate (CER) with collapsed digits & fractions.
+
+    Plain Levenshtein edit distance over words / characters (identical to jiwer.wer / jiwer.cer
+    here, ~10x faster)."""
+    global _levenshtein
+    if _levenshtein is None:
+        from rapidfuzz.distance import Levenshtein
+        _levenshtein = Levenshtein.distance
+
+    ref_canon = _canonical(ref_text)
+    hyp_canon = _canonical(hyp_text)
     if not ref_canon:
         return float("nan"), float("nan")
-    wer = jiwer.wer(ref_canon, hyp_canon if hyp_canon else " ")
-    cer = jiwer.cer(nosp(ref_canon), nosp(hyp_canon) if hyp_canon else " ")
+    ref_words = ref_canon.split()
+    ref_chars = nosp(ref_canon)
+    wer = _levenshtein(ref_words, hyp_canon.split()) / len(ref_words)
+    cer = _levenshtein(ref_chars, nosp(hyp_canon) if hyp_canon else " ") / len(ref_chars)
     return float(wer), float(cer)
 
 
@@ -417,7 +605,7 @@ def check_clip(text: str, keys: list[str], hyp: str, fuzzy: int = 75) -> dict:
 
     # 2. Digit-by-digit evaluation (phone numbers, PINs, OTPs, codes)
     hyp_digits = cache["trans_dig"]
-    wer2, cer2 = wer_cer(text, hyp_digits)
+    wer2, cer2 = (wer1, cer1) if hyp_digits == hyp_compound else wer_cer(text, hyp_digits)
 
     # Select best match: prioritize complete key hits, then lower CER
     score1 = (hits_n1, -cer1 if not np.isnan(cer1) else -999.0)

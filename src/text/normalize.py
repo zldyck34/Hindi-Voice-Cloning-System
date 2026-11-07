@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 _DEV_DIG = str.maketrans("०१२३४५६७८९", "0123456789")
 _MAPS = [
@@ -26,6 +27,19 @@ _TOKEN_FIX = {
     "रुपए": "रुपये",
     "रूपए": "रुपये",
     "रूपये": "रुपये",
+    # Whisper's usual spelling of "rupees"; "रूपे" also lands here because _MAPS turns ू into ु.
+    "रुपे": "रुपये",
+    "रुबे": "रुपये",
+    # Two spellings of 53 / 87 exist (the text generator uses the first); treat them as one word.
+    "तिरेपन": "तिरपन",
+    "सत्तासि": "सतासि",
+    # Frequent Whisper spellings seen on real OmniVoice audio (written post-_MAPS)
+    "सुभा": "सुबह",
+    "सुभह": "सुबह",
+    "फर्वरि": "फरवरि",
+    "किजिये": "किजिए",
+    "दिजिये": "दिजिए",
+    "लिजिये": "लिजिए",
     "करोड": "करोड़",
     "हजार": "हज़ार",
     "नही": "नहीं",
@@ -48,22 +62,39 @@ _TOKEN_FIX = {
     "क्युं": "क्यो",
 }
 _PUNCT = re.compile(r"[।॥,.?!;:'\"“”‘’()\[\]{}\-–—/\\|…&@#%*+=_~`<>₹]")
+# Every _MAPS entry is one code point -> one/zero code points and no output is
+# another entry's input, so a single translate() equals the chained replace().
+_MAPS_TABLE = str.maketrans({a: b for a, b in _MAPS})
+# Stray non-Devanagari characters Whisper mixes into Hindi output: Urdu yeh/barree yeh stand for
+# ी/े (ी is then unified to ि), ں is a nasal mark, Tamil ு/ூ stand for ु; U+FFFD and other
+# Tamil characters are decoding debris.
+_FOREIGN_TABLE = str.maketrans(
+    {"\u06cc": "ि", "\u064a": "ि", "\u06d2": "े", "\ufffd": None, **{chr(c): None for c in range(0x0B80, 0x0C00)},
+     "ں": "ं", "ு": "ु", "ூ": "ु"}
+)
+_NASAL_CLUSTER = re.compile(r"[ङञणनम]्(?=[क-ह])")
+_NON_DIGIT = re.compile(r"\D")
+
+
+@lru_cache(maxsize=65536)
+def _norm(t: str) -> str:
+    t = unicodedata.normalize("NFC", t).lower().translate(_DEV_DIG).translate(_MAPS_TABLE).translate(_FOREIGN_TABLE)
+    t = _NASAL_CLUSTER.sub("ं", t)
+    t = _PUNCT.sub(" ", t)
+    # str.split() with no args splits on runs of whitespace and drops the ends,
+    # matching the original re.sub(r"\s+", " ").strip() + split().
+    return " ".join(_TOKEN_FIX.get(w, w) for w in t.split())
 
 
 def norm(t: str) -> str:
     """Lower-case, strip nukta/ZW chars, unify vowel/nasal spellings, drop punctuation."""
-    t = unicodedata.normalize("NFC", str(t)).lower().translate(_DEV_DIG)
-    for a, b in _MAPS:
-        t = t.replace(a, b)
-    t = re.sub(r"[ङञणनम]्(?=[क-ह])", "ं", t)
-    t = _PUNCT.sub(" ", t)
-    t = re.sub(r"\s+", " ", t).strip()
-    return " ".join(_TOKEN_FIX.get(w, w) for w in t.split())
+    return _norm(t if type(t) is str else str(t))
 
 
 def nosp(t: str) -> str:
     """Strip all whitespace."""
-    return re.sub(r"\s+", "", t)
+    # str.split() and the regex \s use the same Unicode whitespace definition.
+    return "".join(t.split())
 
 
 _DIGW_RAW = {
@@ -75,15 +106,20 @@ _DIGW_RAW = {
 DIGW = {norm(k): v for k, v in _DIGW_RAW.items()}
 
 
+@lru_cache(maxsize=65536)
+def _token_digits(tok: str) -> str:
+    """Digit string for one normalized token: spoken digit word or the digits it contains."""
+    return DIGW.get(tok) or _NON_DIGIT.sub("", tok)
+
+
 def digits_only(t: str) -> str:
     """All digits in reading order, turning spoken digit words into numeric digits."""
-    out = []
-    for tok in norm(t).split():
-        if tok in DIGW:
-            out.append(DIGW[tok])
-        else:
-            out.append(re.sub(r"\D", "", tok))
-    return "".join(out)
+    return "".join(_token_digits(tok) for tok in norm(t).split())
+
+
+def _digit_word(tok: str) -> str | None:
+    """The digit a raw token stands for when spoken ('नौ' -> '9'), else None."""
+    return DIGW.get(norm(tok))
 
 
 def collapse_digits(nt: str) -> str:
@@ -91,9 +127,9 @@ def collapse_digits(nt: str) -> str:
     out: list[str] = []
     buf = ""
     for tok in nt.split():
-        tok_norm = norm(tok)
-        if tok_norm in DIGW:
-            buf += DIGW[tok_norm]
+        d = _digit_word(tok)
+        if d is not None:
+            buf += d
         elif tok.isdigit():
             buf += tok
         else:
@@ -111,18 +147,18 @@ def chunk_digit_words(text: str, chunk_size: int = 5) -> str:
     if chunk_size <= 0:
         return text
     tokens = text.split()
+    is_digit = [_digit_word(tok) is not None for tok in tokens]
     out = []
     digit_streak = 0
+    last = len(tokens) - 1
     for i, tok in enumerate(tokens):
-        is_digit_word = norm(tok) in DIGW
         out.append(tok)
-        if is_digit_word:
+        if is_digit[i]:
             digit_streak += 1
-            if digit_streak == chunk_size and i < len(tokens) - 1:
-                if norm(tokens[i + 1]) in DIGW:
-                    if not out[-1].endswith(","):
-                        out[-1] = out[-1] + ","
-                    digit_streak = 0
+            if digit_streak == chunk_size and i < last and is_digit[i + 1]:
+                if not tok.endswith(","):
+                    out[-1] = tok + ","
+                digit_streak = 0
         else:
             digit_streak = 0
     return " ".join(out)
@@ -409,8 +445,6 @@ ALIAS_MAP: dict[str, str] = {
     "ok": "ठीक",
     "please": "कृपया",
     "sir": "सर",
-    "lakh": "लाख",
-    "crore": "करोड़",
     "blood": "ब्लड",
     "fee": "फीस",
     "fees": "फीस",
@@ -419,6 +453,82 @@ ALIAS_MAP: dict[str, str] = {
 }
 
 
+_RE_SLASH_DASH = re.compile(r"/\s*-")
+_RE_CLOCK = re.compile(r"\b(\d{1,2}):(\d{2})\b(\s*बजे)?")
+_RE_CUR_PREFIX = re.compile(r"(?:₹|\b(?:rs\.?|inr|rupees?)\b)\s*(\d+(?:,\d+)*(?:\.\d+)?)", re.IGNORECASE)
+_RE_CUR_SUFFIX = re.compile(r"(\d+(?:,\d+)*(?:\.\d+)?)\s*(?:₹|\b(?:rs\.?|inr|rupees?)\b)", re.IGNORECASE)
+_RE_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+_RE_RUPEE_AMOUNT = re.compile(r"(\d+(?:,\d+)*(?:\.\d+)?)\s*रुपये")
+_RE_COMMA_DECIMAL = re.compile(r"\b\d{1,3}(?:,\d+)+\.\d+\b")
+_RE_COMMA_INT = re.compile(r"\b\d{1,3}(?:,\d+)+\b")
+_RE_DECIMAL = re.compile(r"\b\d+\.\d+\b")
+_RE_INT = re.compile(r"\b\d+\b")
+_RE_NON_WORD = re.compile(r"[^\w]")
+
+
+def _spell_digits(digits: str) -> str:
+    """'905' -> 'नौ शून्य पाँच' (raises on non-digits, like the original inline code)."""
+    return " ".join(UNITS_0_TO_99[int(d)] for d in digits)
+
+
+def _decimal_words(int_raw: str, dec_raw: str, mode: str) -> str:
+    """Spoken form of <int_raw>.<dec_raw>, digit-by-digit for the int part in 'digits' mode."""
+    int_part = int(int_raw) if int_raw else 0
+    int_words = _spell_digits(str(int_part)) if mode == "digits" else number_to_hindi(int_part)
+    return f"{int_words} दशमलव {_spell_digits(dec_raw)}"
+
+
+def _repl_clock(m: re.Match) -> str:
+    """'9:00 बजे' -> '9 बजे', '5:30' -> '5 बजकर 30 मिनट' (digits are spelled out by later steps)."""
+    hh, mm = m.group(1), m.group(2)
+    if int(mm) == 0:
+        return f"{int(hh)} बजे"
+    return f"{int(hh)} बजकर {int(mm)} मिनट"
+
+
+def _repl_amount(m: re.Match, mode: str) -> str:
+    raw = m.group(1).replace(",", "")
+    try:
+        if "." in raw:
+            parts = raw.split(".")
+            return f"{_decimal_words(parts[0], parts[1], mode)} रुपये".strip()
+        if mode == "digits":
+            return _spell_digits(raw) + " रुपये"
+        return number_to_hindi(int(raw)) + " रुपये"
+    except Exception:
+        return m.group()
+
+
+def _repl_decimal(m: re.Match, mode: str) -> str:
+    # Covers both "1,50,000.50" and "7.5": commas are dropped from the integer part.
+    parts = m.group().split(".")
+    try:
+        return _decimal_words(parts[0].replace(",", ""), parts[1], mode).strip()
+    except Exception:
+        return m.group()
+
+
+def _repl_commas(m: re.Match, mode: str) -> str:
+    raw = m.group().replace(",", "")
+    try:
+        return _spell_digits(raw) if mode == "digits" else number_to_hindi(int(raw))
+    except Exception:
+        return m.group()
+
+
+def _repl_int(m: re.Match, mode: str) -> str:
+    raw = m.group()
+    try:
+        # 'digits' mode, and 10+ digit phone/account numbers in 'compound' mode, go digit by digit;
+        # otherwise 1-9 digits become cardinal words (25000 -> पच्चीस हज़ार).
+        if mode == "digits" or len(raw) >= 10:
+            return _spell_digits(raw)
+        return number_to_hindi(int(raw))
+    except Exception:
+        return m.group()
+
+
+@lru_cache(maxsize=32768)
 def normalize_whisper_to_devanagari(text: str, mode: str = "compound") -> str:
     """Normalize Whisper hypothesis by converting Arabic/Devanagari numerals to spoken
 
@@ -439,104 +549,39 @@ def normalize_whisper_to_devanagari(text: str, mode: str = "compound") -> str:
     t = text.translate(_DEV_DIG)
 
     # Clean standalone or trailing currency slashes (e.g. 500/- or रुपये/-)
-    t = re.sub(r"/\s*-", "", t)
+    t = _RE_SLASH_DASH.sub("", t)
 
-    # 1. Normalize currency symbols/prefixes/suffixes (₹15,000, Rs. 15,000, 15,000/-, INR 15000, 500 rupees)
-    t = re.sub(r"(?:₹|\b(?:rs\.?|inr|rupees?)\b)\s*(\d+(?:,\d+)*(?:\.\d+)?)", r"\1 रुपये", t, flags=re.IGNORECASE)
-    t = re.sub(r"(\d+(?:,\d+)*(?:\.\d+)?)\s*(?:₹|\b(?:rs\.?|inr|rupees?)\b)", r"\1 रुपये", t, flags=re.IGNORECASE)
+    # 0. Clock times (5:30, 9:00 बजे) -> spoken "H बजकर MM मिनट" / "H बजे"
+    t = _RE_CLOCK.sub(_repl_clock, t)
 
-    # 2. Normalize percentage symbol (% -> प्रतिशत)
-    t = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 प्रतिशत", t)
+    # 1. Currency symbols/prefixes/suffixes (₹15,000, Rs. 15,000, INR 15000, 500 rupees) -> "<n> रुपये"
+    t = _RE_CUR_PREFIX.sub(r"\1 रुपये", t)
+    t = _RE_CUR_SUFFIX.sub(r"\1 रुपये", t)
 
-    # 3. Currency amounts explicitly qualified with रुपये (e.g. "50000 रुपये" -> "पचास हज़ार रुपये")
-    def _repl_amount(m: re.Match) -> str:
-        raw = m.group(1).replace(",", "")
-        try:
-            if "." in raw:
-                parts = raw.split(".")
-                int_part = int(parts[0]) if parts[0] else 0
-                dec_words = " ".join(UNITS_0_TO_99[int(d)] for d in parts[1])
-                if mode == "digits":
-                    int_words = " ".join(UNITS_0_TO_99[int(d)] for d in str(int_part))
-                    return f"{int_words} दशमलव {dec_words} रुपये".strip()
-                return f"{number_to_hindi(int_part)} दशमलव {dec_words} रुपये".strip()
-            if mode == "digits":
-                return " ".join(UNITS_0_TO_99[int(d)] for d in raw) + " रुपये"
-            return number_to_hindi(int(raw)) + " रुपये"
-        except Exception:
-            return m.group()
+    # 2. Percentage symbol (% -> प्रतिशत)
+    t = _RE_PERCENT.sub(r"\1 प्रतिशत", t)
 
-    t = re.sub(r"(\d+(?:,\d+)*(?:\.\d+)?)\s*रुपये", _repl_amount, t)
+    # 3. Amounts qualified with रुपये ("50000 रुपये" -> "पचास हज़ार रुपये")
+    t = _RE_RUPEE_AMOUNT.sub(lambda m: _repl_amount(m, mode), t)
+    # 4. Commas AND decimals (1,50,000.50) -> must run before plain comma integers
+    t = _RE_COMMA_DECIMAL.sub(lambda m: _repl_decimal(m, mode), t)
+    # 5. Commas (Indian/Western grouping, 1,50,000 or 66,000)
+    t = _RE_COMMA_INT.sub(lambda m: _repl_commas(m, mode), t)
+    # 6. Plain decimals (7.5 -> सात दशमलव पाँच)
+    t = _RE_DECIMAL.sub(lambda m: _repl_decimal(m, mode), t)
+    # 7. Standalone integers (cardinal vs digit-by-digit)
+    t = _RE_INT.sub(lambda m: _repl_int(m, mode), t)
 
-    # 4. Numerals with commas AND decimals (e.g. 1,50,000.50) -> must run before plain comma integers!
-    def _repl_comma_decimals(m: re.Match) -> str:
-        parts = m.group().split(".")
-        int_raw = parts[0].replace(",", "")
-        try:
-            int_part = int(int_raw) if int_raw else 0
-            dec_words = " ".join(UNITS_0_TO_99[int(d)] for d in parts[1])
-            if mode == "digits":
-                int_words = " ".join(UNITS_0_TO_99[int(d)] for d in str(int_part))
-                return f"{int_words} दशमलव {dec_words}".strip()
-            return f"{number_to_hindi(int_part)} दशमलव {dec_words}".strip()
-        except Exception:
-            return m.group()
+    # 8. Common English brand/bank acronyms and loanwords -> Devanagari (keeping trailing punctuation)
+    return " ".join(_alias_token(tok) for tok in t.split())
 
-    t = re.sub(r"\b\d{1,3}(?:,\d+)+\.\d+\b", _repl_comma_decimals, t)
 
-    # 5. Numerals with commas (Indian/Western grouping, e.g. 1,50,000 or 66,000)
-    def _repl_commas(m: re.Match) -> str:
-        raw = m.group().replace(",", "")
-        try:
-            if mode == "digits":
-                return " ".join(UNITS_0_TO_99[int(d)] for d in raw)
-            return number_to_hindi(int(raw))
-        except Exception:
-            return m.group()
-
-    t = re.sub(r"\b\d{1,3}(?:,\d+)+\b", _repl_commas, t)
-
-    # 6. Plain decimal numerals (e.g. 7.5 or 2.5) -> सात दशमलव पाँच
-    def _repl_decimals(m: re.Match) -> str:
-        parts = m.group().split(".")
-        try:
-            int_part = int(parts[0]) if parts[0] else 0
-            dec_words = " ".join(UNITS_0_TO_99[int(d)] for d in parts[1])
-            if mode == "digits":
-                int_words = " ".join(UNITS_0_TO_99[int(d)] for d in str(int_part))
-                return f"{int_words} दशमलव {dec_words}".strip()
-            return f"{number_to_hindi(int_part)} दशमलव {dec_words}".strip()
-        except Exception:
-            return m.group()
-
-    t = re.sub(r"\b\d+\.\d+\b", _repl_decimals, t)
-
-    # 7. Standalone numerals (cardinal vs digit-by-digit)
-    def _repl_digits(m: re.Match) -> str:
-        raw = m.group()
-        try:
-            if mode == "digits":
-                return " ".join(UNITS_0_TO_99[int(d)] for d in raw)
-            # In compound mode: 10+ digits are phone numbers / account codes -> digit-by-digit
-            if len(raw) >= 10:
-                return " ".join(UNITS_0_TO_99[int(d)] for d in raw)
-            # 1 to 9 digits: cardinal Hindi compound words (e.g. 25000 -> पच्चीस हज़ार)
-            return number_to_hindi(int(raw))
-        except Exception:
-            return m.group()
-
-    t = re.sub(r"\b\d+\b", _repl_digits, t)
-
-    # 8. Convert common English brand/bank/common acronyms and loanwords to Devanagari
-    tokens = t.split()
-    converted: list[str] = []
-    for tok in tokens:
-        clean_tok = re.sub(r"[^\w]", "", tok).lower()
-        if clean_tok in ALIAS_MAP:
-            # Preserve trailing punctuation if any
-            trail = tok[len(clean_tok):] if tok.lower().startswith(clean_tok) else ""
-            converted.append(ALIAS_MAP[clean_tok] + trail)
-        else:
-            converted.append(tok)
-
-    return " ".join(converted)
+@lru_cache(maxsize=65536)
+def _alias_token(tok: str) -> str:
+    """Devanagari form of a Latin brand/loanword token (keeping trailing punctuation), else tok."""
+    clean_tok = _RE_NON_WORD.sub("", tok).lower()
+    alias = ALIAS_MAP.get(clean_tok)
+    if alias is None:
+        return tok
+    trail = tok[len(clean_tok):] if tok.lower().startswith(clean_tok) else ""
+    return alias + trail

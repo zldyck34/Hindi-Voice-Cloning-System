@@ -1,12 +1,16 @@
 """OmniVoice synthesizer implementation using k2-fsa/OmniVoice with prompt caching."""
 from __future__ import annotations
 
-import os
+import hashlib
+import re
 from pathlib import Path
 from typing import Any, Sequence
 import numpy as np
 
 from .base import Synthesizer
+
+
+_HAS_LETTER = re.compile(r"[ऀ-ॣ०-ॿA-Za-z]")
 
 
 class OmniVoiceSynthesizer(Synthesizer):
@@ -41,7 +45,10 @@ class OmniVoiceSynthesizer(Synthesizer):
         if torch.cuda.is_available() and is_cuda:
             torch.backends.cuda.matmul.allow_tf32 = True
             torch.backends.cudnn.allow_tf32 = True
-            torch.backends.cudnn.benchmark = True
+            # benchmark=True re-autotunes for every new input length (~14 s each; every clip has a new
+            # length) and picks different kernels per process, so the same seed gave different audio.
+            torch.backends.cudnn.benchmark = False
+            torch.backends.cudnn.deterministic = True
 
         from omnivoice import OmniVoice
 
@@ -75,9 +82,11 @@ class OmniVoiceSynthesizer(Synthesizer):
 
         from omnivoice import VoiceClonePrompt
 
-        # Check for persistent prompt cache on disk: <wav_dir>/prompts/<stem>.pt
+        # Persistent prompt cache on disk: <wav_dir>/prompts/<stem>-<hash>.pt. The hash covers the
+        # transcript and model, so editing a reference transcript never reuses a stale prompt.
         wav_path = Path(ref_wav)
-        prompt_disk_path = wav_path.parent / "prompts" / f"{wav_path.stem}.pt"
+        digest = hashlib.sha1(f"{self.model_name}|{ref_text}".encode("utf-8")).hexdigest()[:10]
+        prompt_disk_path = wav_path.parent / "prompts" / f"{wav_path.stem}-{digest}.pt"
         if prompt_disk_path.exists():
             try:
                 try:
@@ -122,6 +131,10 @@ class OmniVoiceSynthesizer(Synthesizer):
         """Synthesize a single sentence with voice cloning prompt reuse."""
         import torch
 
+        # Empty / punctuation-only text still yields ~1 s of noise that Whisper hallucinates on.
+        if not _HAS_LETTER.search(text or ""):
+            raise ValueError(f"nothing to synthesize: text has no letters ({text!r})")
+
         torch.manual_seed(seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(seed)
@@ -149,34 +162,12 @@ class OmniVoiceSynthesizer(Synthesizer):
         self,
         items: Sequence[tuple[str, str, str, int]],
     ) -> list[np.ndarray]:
-        """Synthesize multiple items in a single GPU batched forward pass."""
-        import torch
+        """Synthesize (text, ref_wav, ref_text, seed) items, each with its own seed.
 
-        if not items:
-            return []
-
-        # Use seed of the first item for the batch
-        seed = items[0][3]
-        torch.manual_seed(seed)
-        if torch.cuda.is_available():
-            torch.cuda.manual_seed_all(seed)
-
-        texts = [it[0] for it in items]
-        prompts = [self.get_voice_clone_prompt(it[1], it[2]) for it in items]
-
-        with torch.inference_mode():
-            outputs = self.model.generate(
-                text=texts,
-                voice_clone_prompt=prompts,
-                language=self.language,
-            )
-
-        results = []
-        for out in outputs:
-            if hasattr(out, "cpu"):
-                out = out.cpu().numpy()
-            results.append(np.asarray(out, dtype=np.float32).squeeze())
-        return results
+        One batched generate() call shares a single random stream, so the audio would depend on
+        batch composition and order; items are therefore run one by one to stay reproducible.
+        """
+        return [self.synthesize(text, wav, rtext, seed=seed) for text, wav, rtext, seed in items]
 
     def info(self) -> dict[str, Any]:
         return {

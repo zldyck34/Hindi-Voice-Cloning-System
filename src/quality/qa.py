@@ -7,11 +7,12 @@ import random
 from pathlib import Path
 from typing import Any
 
-from scipy.stats import beta
 
 
 def clopper_pearson_upper_bound(k: int, n: int, confidence: float = 0.95) -> float:
     """Compute Clopper-Pearson 95% exact one-sided binomial upper bound on error rate."""
+    from scipy.stats import beta  # lazy: scipy.stats adds ~1 s to every CLI start-up
+
     if n <= 0:
         return 1.0
     if k == 0:
