@@ -78,6 +78,17 @@ def main(argv: list[str] | None = None) -> int:
     p_text.add_argument("--api-key", help="API key(s), comma-separated for multi-key pool (or set OPENROUTER_API_KEY env var)")
     p_text.add_argument("--strict-llm", action="store_true", help="Strictly enforce 100%% LLM generation (waits on rate limits, disables fallback templates)")
 
+    # 7. upload-hf
+    p_hf = subparsers.add_parser("upload-hf", help="Format dataset with ordered vc_0001 IDs and upload to Hugging Face")
+    p_hf.add_argument("--repo-id", default="namang34/hindi-voice-cloning-s2st", help="Hugging Face repo ID (e.g. namang34/hindi-voice-cloning)")
+    p_hf.add_argument("--source-dir", default="outputs/dataset", help="Directory containing generated audio and manifest.jsonl")
+    p_hf.add_argument("--out-dir", default="outputs/hf_dataset", help="Staged dataset directory")
+    p_hf.add_argument("--prefix", default="vc_", help="ID prefix (e.g. vc_ for vc_0001)")
+    p_hf.add_argument("--digits", type=int, default=4, help="Digit padding (e.g. 4 for 0001)")
+    p_hf.add_argument("--token", help="Hugging Face write token (or set HF_TOKEN env var)")
+    p_hf.add_argument("--public", action="store_true", help="Make repository public (default: private)")
+    p_hf.add_argument("--no-upload", action="store_true", help="Stage files locally without uploading to Hub")
+
     args = parser.parse_args(argv)
 
     if args.command == "build-bank":
@@ -158,6 +169,41 @@ def main(argv: list[str] | None = None) -> int:
             strict_llm=args.strict_llm,
         )
         return 0
+
+    if args.command == "upload-hf":
+        from .hf import prepare_hf_dataset, upload_to_hf_hub
+        import os
+
+        print(f"\n--- Staging Dataset for Hugging Face ---")
+        stats = prepare_hf_dataset(
+            source_dir=args.source_dir,
+            out_dir=args.out_dir,
+            prefix=args.prefix,
+            digits=args.digits,
+        )
+        print(f"Staged Records : {stats['records']}")
+        print(f"Total Duration : {stats.get('total_hours', 0.0):.2f} hours")
+        print(f"ID Range       : {stats.get('first_id')} -> {stats.get('last_id')}")
+        print(f"Staged Path    : {stats['out_dir']}")
+
+        if args.no_upload:
+            print("(--no-upload flag passed: skipping upload to Hugging Face Hub)\n")
+            return 0
+
+        token = args.token or os.getenv("HF_TOKEN")
+        print(f"\n--- Uploading to Hugging Face Hub: {args.repo_id} ---")
+        try:
+            url = upload_to_hf_hub(
+                dataset_dir=args.out_dir,
+                repo_id=args.repo_id,
+                token=token,
+                private=not args.public,
+            )
+            print(f"SUCCESS: Dataset uploaded to {url}\n")
+            return 0
+        except Exception as e:
+            print(f"\nERROR: Upload failed: {e}\n")
+            return 1
 
     return 0
 
