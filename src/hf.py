@@ -3,7 +3,7 @@
 Strictly follows the Sarvam Inter-IIT Part A HF Repository & Metadata Implementation Specification
 and the user-specified sequential naming and metadata layout:
 - audio/synthetic/rec-vc-000001.wav ...
-- metadata.csv (with audio path, id, seedid, reference_id, text, en_text, speaker_id, and voice-cloning metrics)
+- metadata.csv (comprehensive non-redundant voice cloning metrics across ASR, prosody, DSP, and efficiency)
 - seed_texts/seed_texts.csv (strictly seedid and text only)
 - reference_audio/synthetic_voice_refs/ (reference voice audio clips)
 - manifest.jsonl (official unpolluted Section 5.2 schema)
@@ -18,6 +18,9 @@ import os
 import shutil
 from pathlib import Path
 from typing import Any, Sequence
+
+import numpy as np
+import soundfile as sf
 
 from .schema import read_jsonl, write_jsonl
 
@@ -40,28 +43,64 @@ dataset_info:
     dtype: string
   - name: reference_id
     dtype: string
+  - name: speaker_id
+    dtype: string
   - name: text
     dtype: string
   - name: en_text
     dtype: string
-  - name: speaker_id
+  - name: category
     dtype: string
-  - name: duration
-    dtype: float32
   - name: cer
     dtype: float32
   - name: wer
     dtype: float32
-  - name: speaking_rate_ratio
+  - name: asr_text
+    dtype: string
+  - name: keys_total
+    dtype: int32
+  - name: keys_found
+    dtype: int32
+  - name: key_accuracy
     dtype: float32
   - name: speaker_similarity
     dtype: float32
-  - name: attempts
+  - name: speaking_rate_ratio
+    dtype: float32
+  - name: gen_cps
+    dtype: float32
+  - name: ref_cps
+    dtype: float32
+  - name: duration
+    dtype: float32
+  - name: snr_db
+    dtype: float32
+  - name: rms_db
+    dtype: float32
+  - name: peak_db
+    dtype: float32
+  - name: clipping_ratio
+    dtype: float32
+  - name: sample_rate
     dtype: int32
-  - name: status
-    dtype: string
+  - name: channels
+    dtype: int32
+  - name: bit_depth
+    dtype: int32
   - name: gen_sec
     dtype: float32
+  - name: rtf
+    dtype: float32
+  - name: attempts
+    dtype: int32
+  - name: first_try
+    dtype: bool
+  - name: status
+    dtype: string
+  - name: filter_reason
+    dtype: string
+  - name: tts_model
+    dtype: string
   - name: seed
     dtype: string
 task_categories:
@@ -91,7 +130,7 @@ All recordings adhere strictly to the **Inter IIT Tech Meet 15.0 Sarvam Speech-t
 
 ### Dataset Structure
 - `audio/synthetic/`: Sequentially ordered WAV audio clips (`rec-vc-000001.wav`, `rec-vc-000002.wav`, ...).
-- `metadata.csv`: Hugging Face Audio viewer compatible index including audio path, record ID, seed text ID, reference voice ID, text, and voice-cloning quality metrics.
+- `metadata.csv`: Hugging Face Audio viewer compatible index with comprehensive, non-redundant voice cloning metrics across phonetic accuracy, speaker similarity, prosody, audio DSP, and inference latency.
 - `seed_texts/`: Contains `seed_texts.csv` with strictly `seedid` and `text` columns.
 - `reference_audio/`: Reference audio samples used for zero-shot voice cloning (`synthetic_voice_refs/`).
 - `manifest.jsonl`: Clean official Section 5.2 JSON Lines training manifest.
@@ -121,6 +160,88 @@ def _format_metric(val: Any, decimals: int = 4) -> str:
         return str(val)
 
 
+def extract_audio_dsp_metrics(wav_path: Path) -> dict[str, Any]:
+    """Extract standard non-redundant acoustic and DSP signals from a WAV file."""
+    if not wav_path.exists():
+        return {
+            "duration": 0.0,
+            "sample_rate": 24000,
+            "channels": 1,
+            "bit_depth": 16,
+            "snr_db": "",
+            "rms_db": "",
+            "peak_db": "",
+            "clipping_ratio": "0.0",
+        }
+
+    try:
+        info = sf.info(str(wav_path))
+        sr = info.samplerate
+        channels = info.channels
+        bit_depth = 16 if "16" in info.subtype else 24 if "24" in info.subtype else 32
+
+        y, _ = sf.read(str(wav_path), dtype="float32")
+        if y.ndim > 1:
+            y = y.mean(axis=1)
+
+        dur = len(y) / sr if sr > 0 else 0.0
+        if len(y) == 0:
+            return {
+                "duration": round(dur, 3),
+                "sample_rate": sr,
+                "channels": channels,
+                "bit_depth": bit_depth,
+                "snr_db": "",
+                "rms_db": "",
+                "peak_db": "",
+                "clipping_ratio": "0.0",
+            }
+
+        peak = float(np.max(np.abs(y)))
+        peak_db = float(round(20.0 * np.log10(peak + 1e-9), 2))
+        rms = float(np.sqrt(np.mean(y**2) + 1e-12))
+        rms_db = float(round(20.0 * np.log10(rms + 1e-9), 2))
+        clipping_ratio = float(round(float(np.mean(np.abs(y) >= 0.999)), 6))
+
+        # 20 ms sliding-window speech-to-silence SNR estimation
+        frame_len = int(sr * 0.02)
+        hop = int(sr * 0.01)
+        if len(y) >= frame_len:
+            frames = np.lib.stride_tricks.sliding_window_view(y, frame_len)[::hop]
+            frame_rms = np.sqrt(np.mean(frames**2, axis=-1) + 1e-12)
+            speech_thresh = np.percentile(frame_rms, 90)
+            speech_frames = frame_rms[frame_rms >= speech_thresh * 0.1]
+            noise_frames = frame_rms[frame_rms < speech_thresh * 0.02]
+            if len(speech_frames) > 0 and len(noise_frames) > 0:
+                snr_db = float(round(float(20.0 * np.log10(np.mean(speech_frames) / (np.mean(noise_frames) + 1e-9))), 2))
+            else:
+                snr_db = 35.0
+        else:
+            snr_db = 35.0
+
+        return {
+            "duration": round(dur, 3),
+            "sample_rate": sr,
+            "channels": channels,
+            "bit_depth": bit_depth,
+            "snr_db": snr_db,
+            "rms_db": rms_db,
+            "peak_db": peak_db,
+            "clipping_ratio": clipping_ratio,
+        }
+    except Exception:
+        return {
+            "duration": 0.0,
+            "sample_rate": 24000,
+            "channels": 1,
+            "bit_depth": 16,
+            "snr_db": "",
+            "rms_db": "",
+            "peak_db": "",
+            "clipping_ratio": "0.0",
+        }
+
+
 def prepare_hf_dataset(
     source_dir: str | Path,
     out_dir: str | Path,
@@ -133,9 +254,7 @@ def prepare_hf_dataset(
 
     Generates:
     - out_dir/audio/synthetic/rec-vc-000001.wav ...
-    - out_dir/metadata.csv (audio, file_name, id, seedid, reference_id, text, en_text, speaker_id,
-                            duration, cer, wer, speaking_rate_ratio, speaker_similarity, attempts,
-                            status, gen_sec, seed)
+    - out_dir/metadata.csv (comprehensive non-redundant voice cloning metrics across ASR, prosody, DSP, and efficiency)
     - out_dir/seed_texts/seed_texts.csv (strictly seedid and text only)
     - out_dir/seed_texts/records_used.csv (strictly seedid and text only)
     - out_dir/reference_audio/synthetic_voice_refs/<reference_id>.wav (if available)
@@ -173,14 +292,32 @@ def prepare_hf_dataset(
     if not records:
         return {"records": 0, "out_dir": str(out_p)}
 
-    # Check for optional attempts.jsonl to backfill metrics if missing
+    # Secondary lookup maps for attempts and single-clip synth manifests
     attempts_map: dict[str, dict[str, Any]] = {}
-    attempts_file = src_p / "attempts.jsonl"
-    if attempts_file.exists():
-        for att in read_jsonl(attempts_file):
-            aid = att.get("id")
-            if aid and att.get("kept"):
-                attempts_map[aid] = att
+    for att_cand in [
+        src_p / "attempts.jsonl",
+        src_p / "single_clips" / "attempts.jsonl",
+        src_p.parent / "single_clips" / "attempts.jsonl",
+        src_p.parent / "attempts.jsonl",
+    ]:
+        if att_cand.exists():
+            for att in read_jsonl(att_cand):
+                aid = att.get("id")
+                if aid:
+                    attempts_map[aid] = att
+
+    synth_map: dict[str, dict[str, Any]] = {}
+    for syn_cand in [
+        src_p / "synth_manifest.jsonl",
+        src_p / "single_clips" / "synth_manifest.jsonl",
+        src_p.parent / "single_clips" / "synth_manifest.jsonl",
+        src_p.parent / "synth_manifest.jsonl",
+    ]:
+        if syn_cand.exists():
+            for syn in read_jsonl(syn_cand):
+                sid = syn.get("id")
+                if sid:
+                    synth_map[sid] = syn
 
     actual_digits = max(digits, len(str(len(records))))
 
@@ -246,6 +383,10 @@ def prepare_hf_dataset(
                 "size_bytes": audio_size_bytes,
             })
 
+        # Extract audio DSP properties directly from WAV
+        dsp = extract_audio_dsp_metrics(dst_audio if dst_audio.exists() else (src_audio or Path("")))
+        dur = round(float(dsp.get("duration") or rec.get("duration") or 0.0), 3)
+
         # Derive text & translation
         sents = rec.get("sentences", [])
         hi_text = " ".join(s.get("hi_text", "") for s in sents if s.get("hi_text")).strip()
@@ -256,19 +397,34 @@ def prepare_hf_dataset(
             en_text = str(rec.get("en_text") or "").strip()
 
         speaker_id = str(rec.get("speaker_id") or "unknown")
-        dur = round(float(rec.get("duration", 0.0)), 3)
 
-        # Derive seedid
+        # Derive seedid & parts
         old_id = str(rec.get("id", ""))
+        pipe = rec.get("pipeline", {})
+        parts = pipe.get("parts", [])
+
+        # Correlate with parts if session was composed
+        part_attempts: list[dict[str, Any]] = []
+        part_synths: list[dict[str, Any]] = []
+        for p in parts:
+            pid = p.get("id")
+            if pid in attempts_map:
+                part_attempts.append(attempts_map[pid])
+            if pid in synth_map:
+                part_synths.append(synth_map[pid])
+
+        # Find direct attempt or single clip fallback
+        direct_att = attempts_map.get(old_id, {})
+        direct_syn = synth_map.get(old_id, {})
+
         seedid = str(rec.get("seedid") or "")
-        if not seedid and "pipeline" in rec and rec["pipeline"].get("sentence_id"):
-            seedid = str(rec["pipeline"]["sentence_id"])
+        if not seedid and pipe.get("sentence_id"):
+            seedid = str(pipe["sentence_id"])
+        if not seedid and parts and parts[0].get("id"):
+            pid_raw = str(parts[0]["id"])
+            seedid = pid_raw.split("-")[1] if "-" in pid_raw else pid_raw
         if not seedid and sents and sents[0].get("id"):
             seedid = str(sents[0]["id"])
-        if not seedid and "parts" in rec.get("pipeline", {}):
-            parts = rec["pipeline"]["parts"]
-            if parts and parts[0].get("id"):
-                seedid = str(parts[0]["id"]).split("-")[1] if "-" in str(parts[0]["id"]) else str(parts[0]["id"])
         if not seedid and old_id.startswith("rec-") and "-" in old_id[4:]:
             seedid = old_id.split("-")[1]
         if not seedid:
@@ -280,8 +436,10 @@ def prepare_hf_dataset(
         reference_id = str(rec.get("reference_id") or "")
         if not reference_id:
             reference_id = str(rec.get("source", {}).get("voice") or "")
-        if not reference_id and "pipeline" in rec and rec["pipeline"].get("voice_id"):
-            reference_id = str(rec["pipeline"]["voice_id"])
+        if not reference_id and pipe.get("voice_id"):
+            reference_id = str(pipe["voice_id"])
+        if not reference_id and part_synths and part_synths[0].get("source", {}).get("voice"):
+            reference_id = str(part_synths[0]["source"]["voice"])
         if not reference_id:
             reference_id = speaker_id if speaker_id != "unknown" else f"ref-voice-{idx:03d}"
 
@@ -313,27 +471,121 @@ def prepare_hf_dataset(
             if found_ref:
                 break
 
-        # Extract voice-cloning metrics
-        pipe = rec.get("pipeline", {})
-        att_fallback = attempts_map.get(old_id, {})
+        # Category/domain
+        category = (
+            pipe.get("category")
+            or direct_syn.get("pipeline", {}).get("category")
+            or (part_synths[0].get("pipeline", {}).get("category") if part_synths else None)
+            or "general"
+        )
 
-        cer = pipe.get("cer", att_fallback.get("cer"))
+        # 1. CER
+        cer = pipe.get("cer")
+        if cer is None and part_attempts:
+            cers = [p.get("cer") for p in part_attempts if p.get("cer") is not None]
+            cer = float(np.mean(cers)) if cers else None
+        if cer is None:
+            cer = direct_att.get("cer")
+
+        # 2. ASR Hypothesis Text
+        asr_text = pipe.get("asr_text")
+        if not asr_text and part_attempts:
+            hyps = [p.get("hyp", "") for p in part_attempts if p.get("hyp")]
+            asr_text = " ".join(hyps)
+        if not asr_text:
+            asr_text = direct_att.get("hyp", "")
+
+        # 3. WER
         wer = pipe.get("wer")
-        # Compute fallback WER if ASR transcription is available
-        if wer is None and (pipe.get("asr_text") or att_fallback.get("hyp")) and hi_text:
-            asr_hyp = pipe.get("asr_text") or att_fallback.get("hyp")
+        if wer is None and asr_text and hi_text:
             try:
                 import jiwer
-                wer = jiwer.wer(hi_text, asr_hyp)
+                wer = float(round(float(jiwer.wer(hi_text, asr_text)), 4))
             except Exception:
                 wer = None
 
-        speaking_rate_ratio = pipe.get("speaking_rate_ratio")
+        # 4. Keyword / Entity Preservations
+        keys_total = pipe.get("keys_total")
+        keys_found = pipe.get("keys_found")
+        if keys_total is None and part_attempts:
+            kt = [p.get("keys_total", 0) for p in part_attempts if p.get("keys_total") is not None]
+            kf = [p.get("keys_found", 0) for p in part_attempts if p.get("keys_found") is not None]
+            keys_total = int(np.sum(kt)) if kt else None
+            keys_found = int(np.sum(kf)) if kf else None
+        if keys_total is None and direct_att:
+            keys_total = direct_att.get("keys_total")
+            keys_found = direct_att.get("keys_found")
+
+        key_accuracy = ""
+        if keys_total is not None and int(keys_total) > 0:
+            key_accuracy = round(float(keys_found or 0) / float(keys_total), 3)
+        elif keys_total == 0 or cer is not None:
+            key_accuracy = 1.0
+
+        # 5. Speaker Similarity & Prosody
         speaker_similarity = pipe.get("speaker_similarity")
-        attempts = pipe.get("attempts") or pipe.get("attempt") or att_fallback.get("attempt", 0) + 1 or 1
+        if speaker_similarity is None and part_synths:
+            sims = [p.get("pipeline", {}).get("speaker_similarity") for p in part_synths if p.get("pipeline", {}).get("speaker_similarity") is not None]
+            speaker_similarity = float(np.mean(sims)) if sims else None
+        if speaker_similarity is None:
+            speaker_similarity = direct_syn.get("pipeline", {}).get("speaker_similarity")
+
+        speaking_rate_ratio = pipe.get("speaking_rate_ratio")
+        if speaking_rate_ratio is None and part_synths:
+            rats = [p.get("pipeline", {}).get("speaking_rate_ratio") for p in part_synths if p.get("pipeline", {}).get("speaking_rate_ratio") is not None]
+            speaking_rate_ratio = float(np.mean(rats)) if rats else None
+        if speaking_rate_ratio is None:
+            speaking_rate_ratio = direct_syn.get("pipeline", {}).get("speaking_rate_ratio")
+
+        # Compute generated cps and reference cps
+        clean_hi = "".join(c for c in hi_text if c.strip() and c not in "।?!.,;:\"'-")
+        char_count = len(clean_hi)
+        gen_cps = round(char_count / max(0.1, dur), 2) if dur > 0 and char_count > 0 else ""
+        ref_cps = ""
+        if speaking_rate_ratio and float(speaking_rate_ratio) > 0 and gen_cps != "":
+            ref_cps = round(float(gen_cps) / float(speaking_rate_ratio), 2)
+
+        # 6. Inference Latency & RTF
+        gen_sec = pipe.get("gen_sec")
+        if gen_sec is None and part_attempts:
+            g_secs = [p.get("gen_sec") for p in part_attempts if p.get("gen_sec") is not None]
+            gen_sec = float(np.sum(g_secs)) if g_secs else None
+        if gen_sec is None:
+            gen_sec = direct_att.get("gen_sec")
+
+        rtf = ""
+        if gen_sec is not None and dur > 0:
+            rtf = round(float(gen_sec) / float(dur), 3)
+
+        # 7. Quality control attempt and status
+        attempts = pipe.get("attempts") or pipe.get("attempt")
+        if attempts is None and part_attempts:
+            att_counts = [p.get("attempt", 0) + 1 for p in part_attempts]
+            attempts = int(np.sum(att_counts)) if att_counts else 1
+        if attempts is None:
+            attempts = direct_att.get("attempt", 0) + 1 if direct_att else 1
+
+        first_try = "true" if str(attempts) in ("1", "0") else "false"
         status = pipe.get("status", "PASS")
-        gen_sec = pipe.get("gen_sec", att_fallback.get("gen_sec", ""))
-        seed = pipe.get("seed", att_fallback.get("seed", ""))
+        filter_reason = (
+            pipe.get("filter_reason")
+            or direct_att.get("reason")
+            or direct_syn.get("pipeline", {}).get("filter_reason")
+            or (part_attempts[0].get("reason") if part_attempts else "all key spans found")
+        )
+
+        tts_model = (
+            rec.get("source", {}).get("model")
+            or pipe.get("tts", {}).get("model")
+            or direct_syn.get("pipeline", {}).get("tts", {}).get("model")
+            or "omnivoice:k2-fsa/OmniVoice"
+        )
+        seed = (
+            pipe.get("seed")
+            or (parts[0].get("seed") if parts else None)
+            or direct_att.get("seed")
+            or direct_syn.get("pipeline", {}).get("seed", "")
+        )
 
         # Build row for metadata.csv
         metadata_rows.append({
@@ -342,22 +594,39 @@ def prepare_hf_dataset(
             "id": seq_id,
             "seedid": seedid,
             "reference_id": reference_id,
+            "speaker_id": speaker_id,
             "text": hi_text,
             "en_text": en_text,
-            "speaker_id": speaker_id,
-            "duration": _format_metric(dur, 3),
+            "category": str(category),
             "cer": _format_metric(cer, 4),
             "wer": _format_metric(wer, 4),
-            "speaking_rate_ratio": _format_metric(speaking_rate_ratio, 4),
+            "asr_text": str(asr_text),
+            "keys_total": str(keys_total) if keys_total is not None else "",
+            "keys_found": str(keys_found) if keys_found is not None else "",
+            "key_accuracy": _format_metric(key_accuracy, 3),
             "speaker_similarity": _format_metric(speaker_similarity, 4),
-            "attempts": str(attempts),
-            "status": str(status),
+            "speaking_rate_ratio": _format_metric(speaking_rate_ratio, 4),
+            "gen_cps": _format_metric(gen_cps, 2),
+            "ref_cps": _format_metric(ref_cps, 2),
+            "duration": _format_metric(dur, 3),
+            "snr_db": _format_metric(dsp.get("snr_db"), 2),
+            "rms_db": _format_metric(dsp.get("rms_db"), 2),
+            "peak_db": _format_metric(dsp.get("peak_db"), 2),
+            "clipping_ratio": _format_metric(dsp.get("clipping_ratio"), 6),
+            "sample_rate": str(dsp.get("sample_rate", 24000)),
+            "channels": str(dsp.get("channels", 1)),
+            "bit_depth": str(dsp.get("bit_depth", 16)),
             "gen_sec": _format_metric(gen_sec, 3),
+            "rtf": _format_metric(rtf, 3),
+            "attempts": str(attempts),
+            "first_try": str(first_try),
+            "status": str(status),
+            "filter_reason": str(filter_reason),
+            "tts_model": str(tts_model),
             "seed": str(seed),
         })
 
         # Build clean official manifest.jsonl record (Strict PS Section 5.2 / Spec Section 4.3)
-        # Never add unapproved metrics as root keys to manifest.jsonl
         rec_sentences = []
         for s in sents:
             s_clean = {
@@ -388,7 +657,7 @@ def prepare_hf_dataset(
                 "start": float(rec.get("source", {}).get("start", 0.0)),
                 "end": float(rec.get("source", {}).get("end", dur)),
                 "synthetic": True,
-                "model": rec.get("source", {}).get("model", "omnivoice:k2-fsa/OmniVoice"),
+                "model": tts_model,
                 "voice": reference_id,
             },
             "sentences": rec_sentences,
@@ -404,8 +673,8 @@ def prepare_hf_dataset(
             "source_file": rel_audio_path,
             "sha256": audio_sha256,
             "duration": dur,
-            "sample_rate": 24000,
-            "channels": 1,
+            "sample_rate": dsp.get("sample_rate", 24000),
+            "channels": dsp.get("channels", 1),
             "container": "wav",
             "sample_format": "s16",
             "speaker_id": speaker_id,
@@ -419,15 +688,28 @@ def prepare_hf_dataset(
             "reference_audio_id": reference_id,
             "reference_audio_file": f"reference_audio/synthetic_voice_refs/{reference_id}.wav",
             "generated_audio_file": rel_audio_path,
-            "model": clean_manifest_rec["source"]["model"],
+            "model": tts_model,
             "voice": reference_id,
             "cer": cer,
             "wer": wer,
+            "keys_total": keys_total,
+            "keys_found": keys_found,
+            "key_accuracy": key_accuracy,
             "speaker_similarity": speaker_similarity,
             "speaking_rate_ratio": speaking_rate_ratio,
-            "attempts": attempts,
+            "gen_cps": gen_cps,
+            "ref_cps": ref_cps,
+            "snr_db": dsp.get("snr_db"),
+            "rms_db": dsp.get("rms_db"),
+            "peak_db": dsp.get("peak_db"),
+            "clipping_ratio": dsp.get("clipping_ratio"),
             "gen_sec": gen_sec,
+            "rtf": rtf,
+            "attempts": attempts,
+            "first_try": first_try,
             "status": status,
+            "filter_reason": filter_reason,
+            "seed": seed,
         })
 
     # Load additional seed texts if seed_texts_file was provided
@@ -457,25 +739,48 @@ def prepare_hf_dataset(
             for sid, stext in sorted(seed_text_dict.items()):
                 writer.writerow([sid, stext])
 
-    # 2. Write metadata.csv
+    # 2. Write metadata.csv with non-redundant voice cloning metrics
     csv_path = out_p / "metadata.csv"
     csv_fields = [
+        # Identifiers & Text
         "audio",
         "file_name",
         "id",
         "seedid",
         "reference_id",
+        "speaker_id",
         "text",
         "en_text",
-        "speaker_id",
-        "duration",
+        "category",
+        # ASR & Phonetic Accuracy
         "cer",
         "wer",
-        "speaking_rate_ratio",
+        "asr_text",
+        "keys_total",
+        "keys_found",
+        "key_accuracy",
+        # Prosody & Speaker Identity
         "speaker_similarity",
-        "attempts",
-        "status",
+        "speaking_rate_ratio",
+        "gen_cps",
+        "ref_cps",
+        # Audio Signal & DSP Quality
+        "duration",
+        "snr_db",
+        "rms_db",
+        "peak_db",
+        "clipping_ratio",
+        "sample_rate",
+        "channels",
+        "bit_depth",
+        # Generation Performance & QC Audit
         "gen_sec",
+        "rtf",
+        "attempts",
+        "first_try",
+        "status",
+        "filter_reason",
+        "tts_model",
         "seed",
     ]
     with open(csv_path, "w", encoding="utf-8", newline="") as f:

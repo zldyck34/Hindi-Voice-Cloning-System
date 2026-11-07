@@ -118,9 +118,16 @@ def test_prepare_hf_dataset_sequential_order(tmp_path: Path):
         assert float(row0["speaking_rate_ratio"]) == 1.05
         assert float(row0["speaker_similarity"]) == 0.92
         assert row0["attempts"] == "1"
+        assert row0["first_try"] == "true"
         assert row0["status"] == "PASS"
         assert float(row0["gen_sec"]) == 0.45
+        assert float(row0["rtf"]) == 0.3  # 0.45 / 1.5 = 0.3
         assert row0["seed"] == "43"
+        assert row0["category"] == "banking"
+        assert row0["sample_rate"] == "24000"
+        assert row0["channels"] == "1"
+        assert row0["bit_depth"] == "16"
+        assert row0["clipping_ratio"] == "0.000000"
 
     # 3. Check seed_texts/seed_texts.csv (STRICTLY seedid and text only)
     assert (hf_dir / "seed_texts" / "seed_texts.csv").exists()
