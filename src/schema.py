@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,13 @@ def write_jsonl(path: str | Path, records: list[dict[str, Any]] | list[ManifestR
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     mode = "a" if append else "w"
+    if append and p.exists() and p.stat().st_size:
+        # A crash mid-append leaves a torn (newline-less) last line: cut it off, so the new record
+        # isn't glued onto it and no corrupt line ends up in the middle of the file.
+        data = p.read_bytes()
+        if not data.endswith(b"\n"):
+            with open(p, "r+b") as fb:
+                fb.truncate(data.rfind(b"\n") + 1)
     with open(p, mode, encoding="utf-8") as f:
         for r in records:
             data = r.to_dict() if isinstance(r, ManifestRecord) else r
@@ -73,7 +81,20 @@ def read_jsonl(path: str | Path) -> list[dict[str, Any]]:
     if not p.exists():
         return []
     with open(p, "r", encoding="utf-8-sig") as f:
-        return [json.loads(line) for line in f if line.strip()]
+        lines = f.read().splitlines()
+    out: list[dict[str, Any]] = []
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            # A crash mid-append leaves a torn last line; drop it so resume keeps working.
+            if i == len(lines) - 1:
+                warnings.warn(f"{p}: dropping truncated last line")
+                break
+            raise
+    return out
 
 
 def build_record(

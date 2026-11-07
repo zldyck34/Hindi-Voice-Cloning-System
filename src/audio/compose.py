@@ -6,8 +6,9 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import soundfile as sf
 
-from .convert import read_audio, write_wav16
+from .convert import read_audio, resample, write_wav16
 
 
 @dataclass
@@ -31,6 +32,17 @@ class ComposedSession:
     raw_audio: np.ndarray | None = None
 
 
+def _clip_samples(clip: dict[str, Any], sample_rate: int) -> int:
+    """Real length of a clip in samples (what ends up in the WAV), not its rounded duration field."""
+    if "y" in clip:
+        return len(clip["y"])
+    raw_p = clip.get("audio_path") or clip.get("audio")
+    if isinstance(raw_p, (str, Path)) and Path(raw_p).exists():
+        info = sf.info(str(raw_p))
+        return info.frames if info.samplerate == sample_rate else round(info.frames * sample_rate / info.samplerate)
+    return round(max(0.0, float(clip.get("duration") or 0.0)) * sample_rate)
+
+
 def compose_sessions(
     single_clips: list[dict[str, Any]],
     out_audio_dir: str | Path,
@@ -40,11 +52,15 @@ def compose_sessions(
     hard_max_sec: float = 60.0,
     sample_rate: int = 24000,
     enforce_min_sec: bool = False,
+    id_tag: str = "",
 ) -> list[dict[str, Any]]:
     """Join consecutive clips of ONE speaker into 10-30s sessions (hard limit 60s) separated by digital silence.
-    
+
     Produces exact sentence offsets (hi_start, hi_end). Never crossfades.
-    Uses lookahead packing to avoid trailing runt clips (< min_sec).
+    Uses lookahead packing to avoid runt sessions (< min_sec), both at the end of a speaker's clips
+    and in the middle (a short clip followed by long ones). Packing is done in exact sample counts,
+    so a session can never exceed hard_max_sec through rounding.
+    id_tag (e.g. a shard tag "s1of4") keeps session ids unique when shards are composed separately.
     """
     out_dir = Path(out_audio_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -52,64 +68,54 @@ def compose_sessions(
     # Group clips by speaker preserving sequence
     speaker_groups: dict[str, list[dict[str, Any]]] = {}
     for clip in single_clips:
-        sp = clip.get("speaker_id") or clip.get("source", {}).get("voice", "unknown").split("_")[0]
+        voice = (clip.get("source") or {}).get("voice") or "unknown"
+        sp = clip.get("speaker_id") or str(voice).split("_")[0]
         speaker_groups.setdefault(sp, []).append(clip)
 
     gap_samples = int(sample_rate * (gap_ms / 1000.0))
     silence = np.zeros(gap_samples, dtype=np.float32)
-    gap_sec = round(gap_ms / 1000.0, 3)
-
-    def _batch_dur(batch: list[dict[str, Any]]) -> float:
-        if not batch:
-            return 0.0
-        return sum(float(c.get("duration", 0.0)) for c in batch) + max(0, len(batch) - 1) * gap_sec
+    min_s = int(round(min_sec * sample_rate))
+    max_s = int(round(max_sec * sample_rate))
+    hard_s = int(round(hard_max_sec * sample_rate))
 
     final_records: list[dict[str, Any]] = []
 
     for sp_id, clips in speaker_groups.items():
-        if not clips:
-            continue
+        n = [_clip_samples(c, sample_rate) for c in clips]
+        # suffix[i] = length of clips[i:] joined with gaps (0 when empty)
+        suffix = [0] * (len(n) + 1)
+        for i in range(len(n) - 1, -1, -1):
+            suffix[i] = n[i] + (gap_samples + suffix[i + 1] if i + 1 < len(n) else 0)
 
-        total_speaker_dur = _batch_dur(clips)
-        if total_speaker_dur < min_sec and enforce_min_sec:
+        if suffix[0] < min_s and enforce_min_sec:
             continue
 
         session_idx = 1
-        rem = list(clips)
+        i = 0
+        while i < len(clips):
+            start, blen = i, n[i]
+            i += 1
+            while i < len(clips):
+                nxt = blen + gap_samples + n[i]
+                if nxt <= max_s:
+                    blen, i = nxt, i + 1
+                    continue
+                if suffix[i] < min_s:
+                    # The rest would be a runt: absorb all of it, or at least the next clip, within hard max.
+                    if blen + gap_samples + suffix[i] <= hard_s:
+                        blen, i = blen + gap_samples + suffix[i], len(clips)
+                    elif nxt <= hard_s:
+                        blen, i = nxt, i + 1
+                    break
+                if blen < min_s and nxt <= hard_s:
+                    # This batch itself would be a runt (e.g. 5 s followed by 28 s clips): extend it.
+                    blen, i = nxt, i + 1
+                    continue
+                break
 
-        while rem:
-            batch = [rem.pop(0)]
-            while rem:
-                next_dur = _batch_dur(batch + [rem[0]])
-                if next_dur <= max_sec:
-                    batch.append(rem.pop(0))
-                else:
-                    # Adding next clip exceeds max_sec. Check if remainder is a runt (< min_sec).
-                    rem_dur = _batch_dur(rem)
-                    if rem_dur < min_sec:
-                        # Remainder is a runt. Try to absorb into batch if <= hard_max_sec.
-                        combined_dur = _batch_dur(batch + rem)
-                        if combined_dur <= hard_max_sec:
-                            batch.extend(rem)
-                            rem.clear()
-                            break
-                        else:
-                            if _batch_dur(batch + [rem[0]]) <= hard_max_sec:
-                                batch.append(rem.pop(0))
-                            break
-                    else:
-                        break
-
-            rec = _build_session(
-                batch,
-                sp_id,
-                session_idx,
-                out_dir,
-                silence,
-                gap_ms,
-                sample_rate,
+            final_records.append(
+                _build_session(clips[start:i], sp_id, session_idx, out_dir, silence, gap_ms, sample_rate, id_tag)
             )
-            final_records.append(rec)
             session_idx += 1
 
     return final_records
@@ -123,8 +129,10 @@ def _build_session(
     silence: np.ndarray,
     gap_ms: int,
     sample_rate: int,
+    id_tag: str = "",
 ) -> dict[str, Any]:
-    session_id = f"ses-{speaker_id}-{session_idx:04d}"
+    tag = f"{id_tag}-" if id_tag else ""
+    session_id = f"ses-{speaker_id}-{tag}{session_idx:04d}"
     rel_audio = f"audio/{session_id}.wav"
     out_path = out_dir / f"{session_id}.wav"
 
@@ -139,7 +147,6 @@ def _build_session(
         if isinstance(raw_p, (str, Path)) and Path(raw_p).exists():
             y, sr = read_audio(raw_p)
             if sr != sample_rate:
-                from .convert import resample
                 y = resample(y, sr, sample_rate)
         elif "y" in clip:
             y = np.asarray(clip["y"], dtype=np.float32)

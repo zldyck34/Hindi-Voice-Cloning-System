@@ -55,6 +55,7 @@ def prepare_reference(
 
     warnings: list[str] = []
     if dur < lo_hard:
+        out_wav.unlink(missing_ok=True)  # don't leave a rejected clip next to the usable ones
         raise ValueError(
             f"reference is only {dur:.1f}s after trimming; OmniVoice needs at least {lo_hard}s. "
             f"Record one complete sentence of {lo_t}-{hi_t}s."
@@ -73,15 +74,25 @@ def prepare_reference(
         source = "auto"
         warnings.append("transcript was auto-generated; read it and correct it before using this voice")
 
+    # Fields this function sets itself can't also come through **meta (that raised "got multiple
+    # values"); unknown metadata (e.g. age) goes into Reference.extra instead of raising.
+    meta = dict(meta)
+    speaker = meta.pop("speaker", None) or ref_id.split("_")[0]
+    user_notes = meta.pop("notes", "")
+    for k in ("id", "file", "text", "text_source", "consent", "duration"):
+        meta.pop(k, None)
+    extra = dict(meta.pop("extra", None) or {})
+    extra.update({k: meta.pop(k) for k in list(meta) if k not in Reference.__dataclass_fields__})
     return Reference(
         id=ref_id,
-        speaker=meta.get("speaker", ref_id.split("_")[0]),
+        speaker=speaker,
         file=str(out_wav),
         text=text.strip(),
         text_source=source,
         consent=consent,
         duration=round(dur, 2),
-        notes="; ".join(warnings),
+        notes="; ".join(n for n in (*warnings, user_notes) if n),
+        extra=extra,
         **meta,
     )
 
@@ -97,25 +108,37 @@ def prep_refs(table_path: str | Path, audio_dir: str | Path, out_dir: str | Path
         raise FileNotFoundError(f"References table not found: {table_path}")
 
     prepared = []
-    with open(table_path, "r", newline="", encoding="utf-8") as f:
+    errors: list[str] = []
+    # utf-8-sig: tables saved by Excel start with a BOM, which used to hide the 'id' column
+    with open(table_path, "r", newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
         for idx, row in enumerate(reader, 1):
-            rel_file = row.get("file", "")
+            rel_file = (row.get("file") or "").strip()
             src_audio = audio_dir / rel_file if not Path(rel_file).is_absolute() else Path(rel_file)
-            ref_id = row.get("id") or f"ref_{idx:04d}"
-            text = row.get("text", "")
-            consent = row.get("consent", "")
-            gender = row.get("gender", "")
-            native_language = row.get("native_language", "")
-            ref = prepare_reference(
-                audio_path=src_audio,
-                out_dir=out_dir,
-                ref_id=ref_id,
-                text=text,
-                consent=consent,
-                gender=gender,
-                native_language=native_language,
-            )
+            # Default id: the recording's file name (distinct per person), not ref_0001 / ref_0002,
+            # which all became speaker "ref"
+            ref_id = (row.get("id") or "").strip() or (Path(rel_file).stem if rel_file else f"ref_{idx:04d}")
+            try:
+                ref = prepare_reference(
+                    audio_path=src_audio,
+                    out_dir=out_dir,
+                    ref_id=ref_id,
+                    text=row.get("text", "") or "",
+                    consent=row.get("consent", "") or "",
+                    speaker=(row.get("speaker") or "").strip() or None,
+                    gender=row.get("gender", "") or "",
+                    native_language=row.get("native_language", "") or "",
+                    state=row.get("state", "") or "",
+                    district=row.get("district", "") or "",
+                )
+            except (ValueError, FileNotFoundError) as e:
+                # One bad row no longer aborts the whole batch half-way
+                errors.append(f"row {idx} ({rel_file or ref_id}): {e}")
+                continue
             append_to_bank(bank_csv, ref)
             prepared.append(ref)
+    if errors:
+        print(f"prep-refs: {len(prepared)} prepared, {len(errors)} skipped:")
+        for e in errors:
+            print(f"  - {e}")
     return prepared

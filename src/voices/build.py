@@ -2,9 +2,13 @@
 from __future__ import annotations
 
 import collections
+import io
 import re
 from pathlib import Path
 from typing import Any, Iterator
+
+import numpy as np
+import soundfile as sf
 
 from .bank import Reference, save_bank
 from ..audio.convert import resample, write_wav16
@@ -25,7 +29,7 @@ def qualifies_for_bank(row: dict[str, Any]) -> tuple[bool, str]:
     if "extempore" not in scenario:
         return False, "not extempore"
 
-    dur = float(row.get("duration", 0.0))
+    dur = float(row.get("duration") or 0.0)  # duration=None used to raise TypeError
     if not (5.0 <= dur <= 10.0):
         return False, f"duration {dur:.1f}s outside 5-10s"
 
@@ -53,9 +57,12 @@ def select_lahaja_bank(
     clips_per_speaker: int = 2,
 ) -> list[dict[str, Any]]:
     """Select clips round-robin over (gender, native_state) to build a balanced bank."""
+    if target_speakers < 1 or clips_per_speaker < 1:
+        raise ValueError(f"target_speakers and clips_per_speaker must be >= 1 (got {target_speakers}, {clips_per_speaker})")
     # Group eligible clips by speaker
     speaker_clips: dict[str, list[tuple[dict[str, Any], str]]] = collections.defaultdict(list)
     speaker_meta: dict[str, tuple[str, str]] = {}
+    speaker_texts: dict[str, set[str]] = collections.defaultdict(set)
 
     for row in dataset_records:
         ok, clean_text = qualifies_for_bank(row)
@@ -65,9 +72,9 @@ def select_lahaja_bank(
         if not sp_id:
             continue
         # Avoid duplicate text for the same speaker
-        existing_texts = {text for _, text in speaker_clips[sp_id]}
-        if clean_text in existing_texts:
+        if clean_text in speaker_texts[sp_id]:
             continue
+        speaker_texts[sp_id].add(clean_text)
         speaker_clips[sp_id].append((row, clean_text))
         gender = str(row.get("gender") or "Unknown").capitalize()
         state = str(row.get("native_state") or row.get("state") or "Unknown")
@@ -149,6 +156,9 @@ def build_bank_from_dataset(
         target_speakers=target_speakers,
         clips_per_speaker=clips_per_speaker,
     )
+    n_speakers = len({item["sp_id"] for item in selected})
+    if n_speakers < target_speakers:
+        print(f"Warning: only {n_speakers} speakers qualify (asked for {target_speakers}).")
 
     # Print summary
     counts: dict[tuple[str, str], int] = collections.defaultdict(int)
@@ -188,10 +198,6 @@ def build_bank_from_dataset(
 
         # Handle audio extraction
         audio_info = row.get("audio_filepath") or row.get("audio")
-        import io
-        import numpy as np
-        import soundfile as sf
-
         if isinstance(audio_info, dict):
             if audio_info.get("bytes"):
                 y, sr = sf.read(io.BytesIO(audio_info["bytes"]), dtype="float32")

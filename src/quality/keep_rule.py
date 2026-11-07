@@ -1,13 +1,24 @@
 """The keep / reject rule for a generated clip."""
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
-_CRITICAL_KEY = re.compile(
-    r"[0-9]|नहीं|नही|मत|बिना|शून्य|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|"
-    r"हज़ार|हजार|लाख|करोड़|करोड|सौ|रुपये|रुपए|प्रतिशत|दशमलव"
+# Numbers, amounts and negations: a missed key containing one of these is never forgiven.
+# Words must stand alone (not inside another Devanagari word), so "मतलब" does not count as "मत".
+_CRITICAL_WORDS = (
+    "नहीं|नही|मत|बिना|शून्य|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|"
+    "हज़ार|हजार|लाख|करोड़|करोड|सौ|रुपये|रुपए|प्रतिशत|दशमलव"
 )
+_CRITICAL_KEY = re.compile(rf"[0-9]|(?<![ऀ-ॿ])(?:{_CRITICAL_WORDS})(?![ऀ-ॿ])")
+
+
+def _is_nan(x: Any) -> bool:
+    try:
+        return math.isnan(float(x))
+    except (TypeError, ValueError):
+        return True
 
 
 def decide(
@@ -25,10 +36,11 @@ def decide(
        Only non-critical keys (names/entities) may be forgiven if overall CER <= cer_limit (default 0.20).
     """
     cer = check.get("cer")
-    if cer is None or (isinstance(cer, float) and (cer != cer)):
+    if cer is None or _is_nan(cer):  # also catches numpy NaN, not only Python float
         return False, "CER is undefined or NaN (transcription or scoring error)"
+    cer = float(cer)
 
-    keys_total = check.get("keys_total", 0)
+    keys_total = check.get("keys_total") or 0
     if keys_total == 0:
         ok = cer <= cer_limit_no_keys
         return ok, f"no key spans; CER {cer:.2f} {'<=' if ok else '>'} {cer_limit_no_keys}"
@@ -38,11 +50,12 @@ def decide(
             return False, f"all keys found but CER {cer:.2f} > {cer_max_all_keys} (garbled/hallucination)"
         return True, "all key spans found"
 
-    missed_keys = check.get("missed", [])
+    missed_keys = [str(k) for k in (check.get("missed") or [])]
+    missed = ", ".join(missed_keys)
     if any(_CRITICAL_KEY.search(k) for k in missed_keys):
-        return False, f"critical key span missed ({', '.join(missed_keys)}); CER {cer:.2f} > {cer_limit}"
+        return False, f"critical key span missed ({missed}); CER {cer:.2f}"
 
     if cer <= cer_limit:
-        return True, f"non-critical key missing ({', '.join(missed_keys)}) but CER {cer:.2f} <= {cer_limit} (spelling)"
+        return True, f"non-critical key missing ({missed}) but CER {cer:.2f} <= {cer_limit} (spelling)"
 
-    return False, f"key span missing ({', '.join(missed_keys)}) and CER {cer:.2f} > {cer_limit}"
+    return False, f"key span missing ({missed}) and CER {cer:.2f} > {cer_limit}"

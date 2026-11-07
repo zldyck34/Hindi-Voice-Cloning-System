@@ -22,11 +22,16 @@ def trim_silence_and_tails(
     Protects unvoiced fricatives (/s/, /ʃ/, /h/, /f/) and aspirated plosives by using
     a -28 dB threshold and 120 ms margin, with 5 ms linear fades and guaranteed digital silence.
     """
+    y = np.asarray(y)
+    if np.issubdtype(y.dtype, np.integer):  # PCM ints (e.g. int16) -> float in [-1, 1]
+        y = y.astype(np.float32) / float(np.iinfo(y.dtype).max + 1)
     if len(y) == 0 or not np.isfinite(y).all():
         return y
 
     if y.ndim > 1:
         y = y.squeeze()
+    if y.ndim > 1:  # multichannel (N, C) or (C, N): average over the channel axis
+        y = y.mean(axis=int(np.argmin(y.shape))).astype(np.float32)
 
     # Compute short-time energy in 20 ms windows (vectorized sliding window)
     frame_len = int(sr * 0.020)
@@ -72,7 +77,7 @@ def trim_silence_and_tails(
 
     # Safely truncate speech before tail padding if max_sec is configured
     if max_sec is not None:
-        max_trimmed_len = int(sr * max_sec) - len(lead_silence) - len(tail_silence)
+        max_trimmed_len = max(0, int(sr * max_sec) - len(lead_silence) - len(tail_silence))
         if len(trimmed) > max_trimmed_len:
             trimmed = trimmed[:max_trimmed_len]
             if fade_len > 0 and len(trimmed) > fade_len:
@@ -118,7 +123,7 @@ def check_speaking_rate(
 
     gen_rate = gen_chars / eff_gen_dur
     ref_rate = ref_chars / eff_ref_dur
-    ratio = gen_rate / (ref_rate + 1e-12)
+    ratio = gen_rate / ref_rate  # ref_rate > 0: ref_chars > 0 and eff_ref_dur >= 0.1
 
     if ratio < lo:
         return False, ratio, f"speaking rate ratio {ratio:.2f} < {lo:.2f} (too slow)"

@@ -17,6 +17,8 @@ HINDI_0_TO_99 = [
 
 def hindi_num2words(n: int) -> str:
     """Converts an integer to pure Devanagari Hindi words recursively."""
+    if n < 0:
+        raise ValueError(f"hindi_num2words needs a non-negative integer, got {n}")
     if n < 100:
         return HINDI_0_TO_99[n]
     if n < 1000:

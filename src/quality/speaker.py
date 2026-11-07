@@ -1,6 +1,8 @@
 """Optional WavLM speaker-similarity verification check."""
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 
 
