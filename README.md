@@ -4,7 +4,15 @@ Production-grade Hindi voice-cloning and synthetic data engine for the **Inter I
 
 It has two pipelines:
 1. **Pipeline 1 (Text Generation)**: Synthesizes high-density, 12-domain conversational Hindi text transcripts following **IndicVoices Level 1** (100% pure Devanagari, zero Latin letters, zero digits, authentic Pan-Indian names and cities, 10-digit PNRs, 6-digit PIN codes, OTPs, multi-modal self-corrections, and calibrated 42–65 word lengths guaranteeing 10–30s audio durations with zero duplicate sentences across 60 hours).
-2. **Pipeline 2 (Voice Cloning & Audio Synthesis)**: Pairs verified sentences evenly across a balanced reference bank of 100+ distinct speakers, synthesizes 24 kHz mono 16-bit PCM speech via OmniVoice flow-matching, validates pronunciation and entity key spans using Whisper large-v3 QA, joins consecutive clips of the same speaker with 350 ms digital silence into 10–30s audio sessions, and outputs Problem Statement Section 5.2 compliant JSONL manifests.
+2. **Pipeline 2 (Voice Cloning & Audio Synthesis)**: Pairs verified sentences evenly across a balanced reference bank of real speakers (100+ in the standard run, 220 in the final dataset), synthesizes 24 kHz mono 16-bit PCM speech via OmniVoice flow-matching, validates pronunciation and entity key spans using Whisper large-v3 QA, joins consecutive clips of the same speaker with 350 ms digital silence into 10–30s audio sessions, and outputs Problem Statement Section 5.2 compliant JSONL manifests.
+
+## Final Dataset
+
+| Cloned speech | Clips | Real voices | Share of the team's dataset |
+|---|---|---|---|
+| **86.5 hours** | **11,230** | **220** | 43% of 199.4 hours |
+
+The commands and diagrams below describe one standard run: 11,500 sentences (about 60 hours) and 100+ speakers. The final dataset is larger.
 
 ---
 
@@ -205,7 +213,7 @@ Hindi-Voice-Cloning-System/
                         v                           v                                                           
          [7. Session Composition (audio/compose.py)] [8. Resumable Retry Loop (synth.py)]                       
           - Join consecutive clips of same speaker    - Increments seed deterministically                      
-          - 350 ms digital true silence padding       - Max retries: 3 attempts                                 
+          - 350 ms digital true silence padding       - Max attempts: 4 (config)                                 
           - Lookahead packing: [10.0s, 30.0s] ceiling - Shard-safe resume checkpointing                         
           - Exact sentence offsets (hi_start, hi_end)                                                           
                         |                                                                                       
