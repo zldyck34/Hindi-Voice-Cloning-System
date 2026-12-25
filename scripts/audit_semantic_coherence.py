@@ -10,7 +10,6 @@ Audits sentences.jsonl for:
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 from collections import Counter
@@ -39,9 +38,9 @@ def run_full_corpus_audit(corpus_path: str | Path) -> dict[str, int]:
         print(f"Error: Corpus file not found at {corpus_p}")
         return {"error": 1}
 
-    print(f"============================================================")
+    print("============================================================")
     print(f"STARTING COMPREHENSIVE AUDIT: {corpus_p.name}")
-    print(f"============================================================")
+    print("============================================================")
 
     total_records = 0
     latin_violations = 0
@@ -122,7 +121,7 @@ def run_full_corpus_audit(corpus_path: str | Path) -> dict[str, int]:
                     if economic_anomalies <= 3:
                         print(f"  [Economic Flag #{economic_anomalies}] {txt[:120]}...")
 
-    print(f"\n--- AUDIT RESULTS SUMMARY ---")
+    print("\n--- AUDIT RESULTS SUMMARY ---")
     print(f"Total Sentences Audited:          {total_records}")
     print(f"Unique Sentences:                 {len(unique_hashes)} ({len(unique_hashes)/total_records*100:.2f}%)")
     print(f"Duplicate Sentences:              {duplicate_count}")
@@ -140,17 +139,17 @@ def run_full_corpus_audit(corpus_path: str | Path) -> dict[str, int]:
         total_audio_hours = total_audio_sec / 3600.0
         std_count = tier_counter.get("standard", 0)
         long_count = tier_counter.get("long", 0)
-        print(f"\n--- DURATION & TIER DISTRIBUTION ---")
+        print("\n--- DURATION & TIER DISTRIBUTION ---")
         print(f"Standard Tier (10-30s audio):     {std_count:5d} ({std_count/total_records*100:.1f}%) [Target: ~60%]")
         print(f"Long Tier (30-50s audio):         {long_count:5d} ({long_count/total_records*100:.1f}%) [Target: ~40%]")
         print(f"Total Estimated Audio Duration:   {total_audio_hours:.2f} hours ({total_audio_sec:.0f} seconds)")
 
-        print(f"\n--- ACOUSTIC CALIBRATION ---")
+        print("\n--- ACOUSTIC CALIBRATION ---")
         print(f"Min Words: {min(word_counts)} (audio ~ {min(word_counts)/2.2:.1f}s)")
         print(f"Max Words: {max(word_counts)} (audio ~ {max(word_counts)/2.2:.1f}s)")
         print(f"Mean Words: {sum(word_counts)/len(word_counts):.1f} (audio ~ {sum(word_counts)/len(word_counts)/2.2:.1f}s)")
 
-    print(f"\n--- DOMAIN DISTRIBUTION ---")
+    print("\n--- DOMAIN DISTRIBUTION ---")
     for d, c in category_counter.most_common():
         print(f"  {d:38s}: {c:5d} ({c/total_records*100:.1f}%)")
 
@@ -166,12 +165,12 @@ def run_full_corpus_audit(corpus_path: str | Path) -> dict[str, int]:
         and empty_keys == 0
     )
 
-    print(f"\n============================================================")
+    print("\n============================================================")
     if passed:
-        print(f"OVERALL AUDIT STATUS: 100% PASSED (ZERO DEFECTS)")
+        print("OVERALL AUDIT STATUS: 100% PASSED (ZERO DEFECTS)")
     else:
-        print(f"OVERALL AUDIT STATUS: AUDIT FAILED (ACTION REQUIRED)")
-    print(f"============================================================")
+        print("OVERALL AUDIT STATUS: AUDIT FAILED (ACTION REQUIRED)")
+    print("============================================================")
 
     return {
         "total": total_records,

@@ -1,8 +1,8 @@
-# Mr. Meeseks
+# Hindi Voice Cloning System
 
 Production-grade Hindi voice-cloning and synthetic data engine for the **Inter IIT Tech Meet 15.0 Sarvam Speech-to-Speech Translation (S2ST)** problem statement (Part A data engine).
 
-Mr. Meeseks provides a complete, modular, end-to-end synthetic speech pipeline:
+It has two pipelines:
 1. **Pipeline 1 (Text Generation)**: Synthesizes high-density, 12-domain conversational Hindi text transcripts following **IndicVoices Level 1** (100% pure Devanagari, zero Latin letters, zero digits, authentic Pan-Indian names and cities, 10-digit PNRs, 6-digit PIN codes, OTPs, multi-modal self-corrections, and calibrated 42–65 word lengths guaranteeing 10–30s audio durations with zero duplicate sentences across 60 hours).
 2. **Pipeline 2 (Voice Cloning & Audio Synthesis)**: Pairs verified sentences evenly across a balanced reference bank of 100+ distinct speakers, synthesizes 24 kHz mono 16-bit PCM speech via OmniVoice flow-matching, validates pronunciation and entity key spans using Whisper large-v3 QA, joins consecutive clips of the same speaker with 350 ms digital silence into 10–30s audio sessions, and outputs Problem Statement Section 5.2 compliant JSONL manifests.
 
@@ -25,36 +25,31 @@ Mr. Meeseks provides a complete, modular, end-to-end synthetic speech pipeline:
 ## Repository Layout
 
 ```text
-Mr-Meeseks/
+hindi-voice-cloning-system/
 ├── src/
-│   ├── cli.py                    # Unified CLI (`uv run meeseks <command>`)
+│   ├── cli.py                    # Unified CLI (`uv run voice-cloning <command>`)
 │   ├── config.py                 # Loads config.yaml into typed Config dataclass
 │   ├── registry.py               # Name -> class lookup for text sources, TTS, ASR
 │   ├── pipeline.py               # Orchestrates audio synthesis, validation, and manifests
 │   ├── schema.py                 # Manifest record dataclasses + PS validator, jsonl I/O
 │   ├── synth.py                  # Sentences x voices -> kept clips, resumable retry loop
-│   ├── text_generation/          # PIPELINE 1: Modular Synthetic Hindi Text Generator
-│   │   ├── __init__.py           # Re-exports generate_corpus, audit_text, etc.
-│   │   ├── cli.py                # Standalone text generation CLI (`meeseks-text`)
-│   │   ├── numbers/              # Pure-Python Hindi Number & Currency Engine
-│   │   │   ├── engine.py         # HINDI_0_TO_99 lookup, hindi_num2words, digits_to_words
-│   │   │   └── generator.py      # get_random_hindi_number (PNR, PIN, OTP, accounts, currencies)
-│   │   ├── gazetteers/           # Pan-Indian Demographic & Geographic Entities
-│   │   │   ├── cities.py         # 50 real Pan-Indian cities (CITIES)
-│   │   │   ├── names.py          # 120 authentic Pan-Indian names across 6 zones (PERSONAL_NAMES)
-│   │   │   └── temporal.py       # Months, Days of Week, Times of Day, date/time generators
-│   │   ├── codebook/             # 12-Domain Knowledge Base & Conversational Markers
-│   │   │   ├── domains.py        # DOMAIN_CODEBOOK (230+ genuine orgs, products, SOV verbs)
-│   │   │   ├── disfluencies.py   # Authentic fillers (FILLERS) and repair cues (REPAIRS)
-│   │   │   └── archetypes.py     # Domain-to-archetype compatibility matrix
-│   │   ├── specs/                # Archetype Specifications & Prompt Engineering
-│   │   │   ├── archetypes.py     # generate_edge_case_spec (8 interaction archetypes + traps)
-│   │   │   └── prompts.py        # SYSTEM_PROMPT, build_prompt (verbatim first-person prompt)
-│   │   ├── audit/                # Strict Devanagari Audit Guard & Deduplication
-│   │   │   ├── guard.py          # audit_text (0 meta, 0 Latin, 0 digits, [28, 68] words)
-│   │   │   └── dedup.py          # get_text_hash (Unicode NFKC + SHA-256 deduplication)
-│   │   └── engine/               # Batch Generation & Thread-Safe Orchestration
-│   │       └── runner.py         # generate_single_sample, generate_corpus (ThreadPoolExecutor)
+│   ├── text_generation/          # PIPELINE 1: Hindi text generator
+│   │   ├── cli.py                # Standalone command (`voice-cloning-text`)
+│   │   ├── corpus.py             # Generates the sentence file: LLM or templates, resumable
+│   │   ├── edge_cases.py         # Picks a domain, names and numbers for each sentence
+│   │   ├── templates.py          # Sentence templates
+│   │   ├── prompts.py            # Prompt sent to the LLM
+│   │   ├── domains.py            # 12 domains with their organisations and products
+│   │   ├── vocabulary.py         # Names, cities, fillers and self-correction phrases
+│   │   ├── numbers.py            # Numbers as Hindi words; random amounts, PNRs, OTPs
+│   │   ├── dates.py              # Dates, days and times as Hindi words
+│   │   └── audit.py              # Rules every sentence must pass, and duplicate check
+│   ├── hf/                       # Hugging Face export and upload (`voice-cloning upload-hf`)
+│   │   ├── export.py             # Builds the dataset folder
+│   │   ├── clip_details.py       # Ids, text and quality scores of each clip
+│   │   ├── audio_metrics.py      # Loudness, clipping and noise of a WAV file
+│   │   ├── dataset_card.py       # README of the dataset
+│   │   └── upload.py             # Uploads the folder
 │   ├── text/                     # Text normalisation, matching, and legacy file loaders
 │   │   ├── rules.py              # PS text rules: no digits, no Latin letters, final punct
 │   │   ├── normalize.py          # Normalisation & Whisper-to-Devanagari mapping
@@ -315,8 +310,8 @@ Mr-Meeseks/
 
 ```bash
 # Clone and sync environment with uv
-git clone https://github.com/namang34/Mr-Meeseks.git
-cd Mr-Meeseks
+git clone https://github.com/zldyck34/hindi-voice-cloning-system.git
+cd hindi-voice-cloning-system
 uv sync
 ```
 
@@ -324,7 +319,7 @@ uv sync
 
 ```bash
 # Generate 11,500 samples (~60 hours) using OpenRouter API key (or pure audited fallback if omitted)
-uv run meeseks generate-text --samples 11500 --out data/sentences.jsonl --workers 8
+uv run voice-cloning generate-text --samples 11500 --out data/sentences.jsonl --workers 8
 
 # Or using the modular standalone script:
 python scripts/generate_12domain_codebook.py --samples 11500 --out data/sentences.jsonl
@@ -334,42 +329,42 @@ python scripts/generate_12domain_codebook.py --samples 11500 --out data/sentence
 
 ```bash
 # Preview balanced speaker selection without downloading audio
-uv run meeseks build-bank --speakers 100 --clips-per-speaker 2 --dry-run
+uv run voice-cloning build-bank --speakers 100 --clips-per-speaker 2 --dry-run
 
 # Build full 100+ speaker reference bank
-uv run meeseks build-bank --speakers 100 --clips-per-speaker 2
+uv run voice-cloning build-bank --speakers 100 --clips-per-speaker 2
 ```
 
 ### 4. Run Synthesis and Session Composition
 
 ```bash
 # Preview voice assignment
-uv run meeseks run --dry-run
+uv run voice-cloning run --dry-run
 
 # Run full pipeline with compose and validation
-uv run meeseks run --limit 20
+uv run voice-cloning run --limit 20
 ```
 
 ### 5. Validate Manifest
 
 ```bash
-uv run meeseks validate --manifest outputs/dataset/manifest.jsonl --stage synth
+uv run voice-cloning validate --manifest outputs/dataset/manifest.jsonl --stage synth
 ```
 
 ### 6. Quality Assurance Audit
 
 ```bash
 # Sample 60+ clips into HTML listening sheet and CSV
-uv run meeseks qa sample --manifest outputs/dataset/manifest.jsonl --size 60
+uv run voice-cloning qa sample --manifest outputs/dataset/manifest.jsonl --size 60
 
 # Calculate Clopper-Pearson 95% error-rate bound from completed audit CSV
-uv run meeseks qa tally --csv outputs/qa/qa_sample.csv
+uv run voice-cloning qa tally --csv outputs/qa/qa_sample.csv
 ```
 
 ### 7. Run Unit Tests & Comprehensive Audit Suite
 
 ```bash
-# Run all 69 unit tests
+# Run all unit tests
 uv run pytest
 
 # Run comprehensive 7-stage audit suite

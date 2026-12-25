@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 from conftest import FakeASR, FakeSynth
-from meeseks.config import Config
-from meeseks.schema import read_jsonl, validate_manifest
-from meeseks.synth import parse_shard, run_synthesis, stable_seed
+from voice_cloning.config import Config
+from voice_cloning.schema import read_jsonl, validate_manifest
+from voice_cloning.synth import parse_shard, run_synthesis, stable_seed
 
 
 def test_stable_seed():
@@ -84,7 +84,7 @@ def test_precache_prompts_is_called_for_voice_references(tmp_path: Path, synth: 
 
 
 def test_wavlm_speaker_similarity_singleton():
-    from meeseks.quality.speaker import check_speaker_similarity
+    from voice_cloning.quality.speaker import check_speaker_similarity
     # When threshold is None, fast-path returns immediately without instantiating models
     ok, score = check_speaker_similarity(np.zeros(24000), np.zeros(24000), sr=24000, threshold=None)
     assert ok is True
@@ -92,7 +92,7 @@ def test_wavlm_speaker_similarity_singleton():
 
 
 def test_keep_rule_guards_against_nan():
-    from meeseks.quality.keep_rule import decide
+    from voice_cloning.quality.keep_rule import decide
     # NaN CER should never pass
     check_nan = {"cer": float("nan"), "keys_total": 0, "all_keys": True, "missed": []}
     keep, reason = decide(check_nan)

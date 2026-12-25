@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "meeseks"
+name = "hindi-voice-cloning-system"
 version = "0.1.0"
-description = "Mr. Meeseks: Modular Hindi voice-cloning data pipeline for Speech-to-Speech Translation"
+description = "Modular Hindi voice-cloning data pipeline for Speech-to-Speech Translation"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -25,44 +25,34 @@ dependencies = [
 ]
 
 [project.scripts]
-meeseks = "meeseks.cli:main"
-meeseks-text = "meeseks.text_generation.cli:main"
+voice-cloning = "voice_cloning.cli:main"
+voice-cloning-text = "voice_cloning.text_generation.cli:main"
 
 [tool.setuptools]
 packages = [
-    "meeseks",
-    "meeseks.asr",
-    "meeseks.audio",
-    "meeseks.quality",
-    "meeseks.text",
-    "meeseks.text.sources",
-    "meeseks.text_generation",
-    "meeseks.text_generation.numbers",
-    "meeseks.text_generation.gazetteers",
-    "meeseks.text_generation.codebook",
-    "meeseks.text_generation.specs",
-    "meeseks.text_generation.audit",
-    "meeseks.text_generation.engine",
-    "meeseks.tts",
-    "meeseks.voices",
+    "voice_cloning",
+    "voice_cloning.asr",
+    "voice_cloning.audio",
+    "voice_cloning.hf",
+    "voice_cloning.quality",
+    "voice_cloning.text",
+    "voice_cloning.text.sources",
+    "voice_cloning.text_generation",
+    "voice_cloning.tts",
+    "voice_cloning.voices",
 ]
 
 [tool.setuptools.package-dir]
-"meeseks" = "src"
-"meeseks.asr" = "src/asr"
-"meeseks.audio" = "src/audio"
-"meeseks.quality" = "src/quality"
-"meeseks.text" = "src/text"
-"meeseks.text.sources" = "src/text/sources"
-"meeseks.text_generation" = "src/text_generation"
-"meeseks.text_generation.numbers" = "src/text_generation/numbers"
-"meeseks.text_generation.gazetteers" = "src/text_generation/gazetteers"
-"meeseks.text_generation.codebook" = "src/text_generation/codebook"
-"meeseks.text_generation.specs" = "src/text_generation/specs"
-"meeseks.text_generation.audit" = "src/text_generation/audit"
-"meeseks.text_generation.engine" = "src/text_generation/engine"
-"meeseks.tts" = "src/tts"
-"meeseks.voices" = "src/voices"
+"voice_cloning" = "src"
+"voice_cloning.asr" = "src/asr"
+"voice_cloning.audio" = "src/audio"
+"voice_cloning.hf" = "src/hf"
+"voice_cloning.quality" = "src/quality"
+"voice_cloning.text" = "src/text"
+"voice_cloning.text.sources" = "src/text/sources"
+"voice_cloning.text_generation" = "src/text_generation"
+"voice_cloning.tts" = "src/tts"
+"voice_cloning.voices" = "src/voices"
 
 [[tool.uv.index]]
 name = "pytorch-cu128"

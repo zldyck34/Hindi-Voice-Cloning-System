@@ -971,6 +971,51 @@ wheels = [
 ]
 
 [[package]]
+name = "hindi-voice-cloning-system"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "datasets" },
+    { name = "imageio-ffmpeg" },
+    { name = "jiwer" },
+    { name = "numpy" },
+    { name = "omnivoice" },
+    { name = "openai" },
+    { name = "pyyaml" },
+    { name = "rapidfuzz" },
+    { name = "scipy" },
+    { name = "sentencepiece" },
+    { name = "soundfile" },
+    { name = "torch" },
+    { name = "transformers" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "datasets", specifier = ">=5.1.0" },
+    { name = "imageio-ffmpeg", specifier = ">=0.8.0" },
+    { name = "jiwer", specifier = ">=4.0.0" },
+    { name = "numpy", specifier = ">=2.5.4" },
+    { name = "omnivoice", specifier = ">=0.2.1" },
+    { name = "openai", specifier = ">=1.0" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
+    { name = "rapidfuzz", specifier = ">=3.14.6" },
+    { name = "scipy", specifier = ">=1.18.1" },
+    { name = "sentencepiece", specifier = ">=0.2.3" },
+    { name = "soundfile", specifier = ">=0.14.0" },
+    { name = "torch", specifier = ">=2.11.0", index = "https://download.pytorch.org/whl/cu128" },
+    { name = "transformers", specifier = ">=5.22.1" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=9.2.0" }]
+
+[[package]]
 name = "httpcore"
 version = "1.0.9"
 source = { registry = "https://pypi.org/simple" }
@@ -1427,51 +1472,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec9
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
 ]
-
-[[package]]
-name = "meeseks"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "datasets" },
-    { name = "imageio-ffmpeg" },
-    { name = "jiwer" },
-    { name = "numpy" },
-    { name = "omnivoice" },
-    { name = "openai" },
-    { name = "pyyaml" },
-    { name = "rapidfuzz" },
-    { name = "scipy" },
-    { name = "sentencepiece" },
-    { name = "soundfile" },
-    { name = "torch" },
-    { name = "transformers" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "datasets", specifier = ">=5.1.0" },
-    { name = "imageio-ffmpeg", specifier = ">=0.8.0" },
-    { name = "jiwer", specifier = ">=4.0.0" },
-    { name = "numpy", specifier = ">=2.5.4" },
-    { name = "omnivoice", specifier = ">=0.2.1" },
-    { name = "openai", specifier = ">=1.0" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
-    { name = "rapidfuzz", specifier = ">=3.14.6" },
-    { name = "scipy", specifier = ">=1.18.1" },
-    { name = "sentencepiece", specifier = ">=0.2.3" },
-    { name = "soundfile", specifier = ">=0.14.0" },
-    { name = "torch", specifier = ">=2.11.0", index = "https://download.pytorch.org/whl/cu128" },
-    { name = "transformers", specifier = ">=5.22.1" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=9.2.0" }]
 
 [[package]]
 name = "mpmath"

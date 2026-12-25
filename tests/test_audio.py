@@ -5,9 +5,9 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from meeseks.audio.checks import check_speaking_rate, is_silent_or_invalid_len, trim_silence_and_tails
-from meeseks.audio.compose import compose_sessions
-from meeseks.audio.convert import (
+from voice_cloning.audio.checks import check_speaking_rate, is_silent_or_invalid_len, trim_silence_and_tails
+from voice_cloning.audio.compose import compose_sessions
+from voice_cloning.audio.convert import (
     get_duration,
     get_ffmpeg_path,
     prepare_wav,

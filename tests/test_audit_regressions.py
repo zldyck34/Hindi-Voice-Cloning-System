@@ -11,18 +11,18 @@ import pytest
 import soundfile as sf
 
 from conftest import FakeASR
-from meeseks.audio.checks import check_speaking_rate, trim_silence_and_tails
-from meeseks.audio.compose import compose_sessions
-from meeseks.cli import main as cli_main
-from meeseks.config import Config, load_config
-from meeseks.schema import read_jsonl, validate_record, write_jsonl
-from meeseks.synth import run_synthesis
-from meeseks.text.rules import text_issues
-from meeseks.text.sources.file import FileTextSource
-from meeseks.text_generation.engine.runner import generate_corpus, generate_single_sample
-from meeseks.text_generation.numbers.engine import hindi_num2words
-from meeseks.voices.bank import Reference, append_to_bank, load_bank, save_bank
-from meeseks.voices.prepare import prepare_reference
+from voice_cloning.audio.checks import check_speaking_rate, trim_silence_and_tails
+from voice_cloning.audio.compose import compose_sessions
+from voice_cloning.cli import main as cli_main
+from voice_cloning.config import Config, load_config
+from voice_cloning.schema import read_jsonl, write_jsonl
+from voice_cloning.synth import run_synthesis
+from voice_cloning.text.rules import text_issues
+from voice_cloning.text.sources.file import FileTextSource
+from voice_cloning.text_generation.corpus import generate_corpus, generate_single_sample
+from voice_cloning.text_generation.numbers import hindi_num2words
+from voice_cloning.voices.bank import Reference, append_to_bank, load_bank, save_bank
+from voice_cloning.voices.prepare import prepare_reference
 
 SR = 24000
 
@@ -169,7 +169,7 @@ def test_strict_mode_stops_after_fatal_api_error(tmp_path, monkeypatch):
                     calls["n"] += 1
                     raise RuntimeError("Error code: 404 model unavailable")
 
-    import meeseks.text_generation.engine.runner as R
+    import voice_cloning.text_generation.corpus as R
 
     class Pool(R.KeyPool):
         def __init__(self, *a, **k):

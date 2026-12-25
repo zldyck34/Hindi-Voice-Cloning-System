@@ -97,7 +97,7 @@ def create_qa_sample(
 <html lang="hi">
 <head>
     <meta charset="UTF-8">
-    <title>Mr. Meeseks - QA Listening Audit Sheet</title>
+    <title>QA Listening Audit Sheet</title>
     <style>
         body {{ font-family: system-ui, -apple-system, sans-serif; margin: 24px; background: #fafafa; color: #1f2937; }}
         h1 {{ margin-bottom: 8px; }}
@@ -110,7 +110,7 @@ def create_qa_sample(
     </style>
 </head>
 <body>
-    <h1>Mr. Meeseks - QA Listening Sheet</h1>
+    <h1>QA Listening Sheet</h1>
     <p>Sample size: {n} clips | Calibrated error-rate bound: 0 errors in 60 clips proves &lt; 4.9% error rate.</p>
     <table>
         <thead>

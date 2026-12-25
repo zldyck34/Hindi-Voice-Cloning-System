@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 try:
-    from meeseks.text_generation import (
+    from voice_cloning.text_generation import (
         DOMAIN_ARCHETYPES,
         DOMAIN_CODEBOOK,
         FILLERS,

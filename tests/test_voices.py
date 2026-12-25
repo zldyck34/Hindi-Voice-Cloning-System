@@ -6,16 +6,15 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from meeseks.config import Config
-from meeseks.voices.assign import assign_voices
-from meeseks.voices.bank import Reference, append_to_bank, load_bank, save_bank
-from meeseks.voices.build import (
-    build_bank_from_dataset,
+from voice_cloning.config import Config
+from voice_cloning.voices.assign import assign_voices
+from voice_cloning.voices.bank import Reference, append_to_bank, load_bank, save_bank
+from voice_cloning.voices.build import (
     clean_transcript,
     qualifies_for_bank,
     select_lahaja_bank,
 )
-from meeseks.voices.prepare import prepare_reference
+from voice_cloning.voices.prepare import prepare_reference
 
 
 class AutoASR:
@@ -128,8 +127,8 @@ def test_lahaja_qualification_and_selection():
         records.append({
             "scenario": "extempore",
             "duration": 7.0,
-            "verbatim": f"यह वक्ता का वाक्य है।",
-            "text": f"यह वक्ता का वाक्य है।",
+            "verbatim": "यह वक्ता का वाक्य है।",
+            "text": "यह वक्ता का वाक्य है।",
             "sp_id": spk,
             "gender": g,
             "native_state": st,

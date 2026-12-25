@@ -9,10 +9,8 @@ Combined with entity randomization (230+ companies, 120 names, 50 cities,
 """
 from __future__ import annotations
 
-# ─────────────────────────────────────────────────────────────
 # 1. PNR / BOOKING / TRANSACTION  (Travel / Railway / IRCTC)
 #    Keys: org, city, dest_city, name, pnr_num, amount, train_no, product
-# ─────────────────────────────────────────────────────────────
 PNR_BOOKING_TEMPLATES = [
     # 1 — Standard first-person complaint
     "मैंने {org} से {city} से {dest_city} के लिए {product} बुक किया था। "
@@ -74,10 +72,8 @@ PNR_BOOKING_TEMPLATES = [
     "लेकिन अभी तक कोई पुष्टि संदेश नहीं मिला है, कृपया स्थिति बताएं।",
 ]
 
-# ─────────────────────────────────────────────────────────────
 # 2. BANKING / OTP / TRANSFER  (Financial / UPI)
 #    Keys: org, city, name, otp_num, account_num, amount, product
-# ─────────────────────────────────────────────────────────────
 BANKING_OTP_TEMPLATES = [
     # 1 — Standard transfer stuck
     "मैंने {org} {city} शाखा से {name} को {amount} भेजने का प्रयास किया था। "
@@ -140,10 +136,8 @@ BANKING_OTP_TEMPLATES = [
     "क्या सामने वाले को पैसे मिल गए?",
 ]
 
-# ─────────────────────────────────────────────────────────────
 # 3. E-COMMERCE / ORDER / PINCODE
 #    Keys: org, city, name, pincode, amount, day, product
-# ─────────────────────────────────────────────────────────────
 ECOMMERCE_ORDER_TEMPLATES = [
     # 1 — Standard delayed delivery
     "हमने {org} से {city} में अपने पते पर {amount} का {product} ऑर्डर किया था। "
@@ -206,10 +200,8 @@ ECOMMERCE_ORDER_TEMPLATES = [
     "और {day} को आया था, कृपया तुरंत हल निकालिए।",
 ]
 
-# ─────────────────────────────────────────────────────────────
 # 4. HEALTHCARE / APPOINTMENT / BILL
 #    Keys: org, city, name, amount, date_str, time_str, product
-# ─────────────────────────────────────────────────────────────
 HEALTHCARE_APPOINTMENT_TEMPLATES = [
     # 1 — Standard appointment + bill inquiry
     "मैंने {org} {city} में डॉक्टर {name} के साथ {date_str} को {time_str} "
@@ -272,10 +264,8 @@ HEALTHCARE_APPOINTMENT_TEMPLATES = [
     "तो पैसों का इंतज़ाम पहले से कर लेना चाहिए।",
 ]
 
-# ─────────────────────────────────────────────────────────────
 # 5. GOVT / PF / AADHAAR / PENSION
 #    Keys: org, city, name, uan_num, amount, day, product
-# ─────────────────────────────────────────────────────────────
 GOVT_PF_AADHAAR_TEMPLATES = [
     # 1 — Standard application
     "{org} {city} कार्यालय में मैंने {name} के {product} का आवेदन जमा करवा दिया है। "
@@ -338,10 +328,8 @@ GOVT_PF_AADHAAR_TEMPLATES = [
     "{day} का वादा था पर अभी तक कुछ नहीं हुआ।",
 ]
 
-# ─────────────────────────────────────────────────────────────
 # 6. TELECOM / BROADBAND / BILL
 #    Keys: org, city, name, meter_num, amount, time_str, product
-# ─────────────────────────────────────────────────────────────
 TELECOM_BROADBAND_TEMPLATES = [
     # 1 — Standard outage + bill
     "हमारे {org} {city} कनेक्शन का मासिक बिल {amount} भर दिया गया है। "
@@ -404,10 +392,8 @@ TELECOM_BROADBAND_TEMPLATES = [
     "{name} के नाम से कनेक्शन है, कृपया जाँच करें।",
 ]
 
-# ─────────────────────────────────────────────────────────────
 # 7. LEGAL / PROPERTY / TAX
 #    Keys: org, city, name, case_num, amount, date_str, product
-# ─────────────────────────────────────────────────────────────
 LEGAL_PROPERTY_TEMPLATES = [
     # 1 — Standard court case
     "{org} {city} में {name} के मामले में हमने {amount} का {product} शुल्क जमा करवा दिया है। "
@@ -470,10 +456,8 @@ LEGAL_PROPERTY_TEMPLATES = [
     "{date_str} को सुनवाई होगी, सभी को तैयार रहना होगा।",
 ]
 
-# ─────────────────────────────────────────────────────────────
 # 8. DISFLUENT / SELF-REPAIR / DELAYS
 #    Three sub-pools, one per repair mode.
-# ─────────────────────────────────────────────────────────────
 
 # 8a. Amount self-repair
 #     Keys: org, city, name, product, filler_0, filler_1, repair_cue,
@@ -610,9 +594,7 @@ DISFLUENT_CODE_TEMPLATES = [
     "कि कौन सा डालें, कृपया सही वाला बता दीजिए।",
 ]
 
-# ─────────────────────────────────────────────────────────────
 # Master routing dict for template selection
-# ─────────────────────────────────────────────────────────────
 TEMPLATE_POOLS = {
     "PNR_BOOKING_TRANSACTION": PNR_BOOKING_TEMPLATES,
     "BANKING_OTP_TRANSFER": BANKING_OTP_TEMPLATES,
@@ -629,11 +611,9 @@ DISFLUENT_POOLS = {
     "code": DISFLUENT_CODE_TEMPLATES,
 }
 
-# ─────────────────────────────────────────────────────────────
 # 9. LONG DURATION / MULTI-CLAUSE TEMPLATES (30-50s Audio Yield)
 #    Word count calibration: 65 to 110 words
 #    Rich subordinate clauses, temporal sequences, discourse connectors
-# ─────────────────────────────────────────────────────────────
 
 # 9a. PNR / Booking Long Templates
 LONG_PNR_BOOKING_TEMPLATES = [

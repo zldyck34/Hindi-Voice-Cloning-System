@@ -5,7 +5,7 @@ import collections
 import io
 import re
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import numpy as np
 import soundfile as sf
@@ -170,7 +170,7 @@ def build_bank_from_dataset(
         counts[(g, s)] += 1
         unique_speakers.add(item["sp_id"])
 
-    print(f"\n--- Reference Voice Bank Selection Summary ---")
+    print("\n--- Reference Voice Bank Selection Summary ---")
     print(f"Total Unique Speakers: {len(unique_speakers)}")
     print(f"Total Reference Clips: {len(selected)}")
     print(f"{'Gender':<12} | {'State':<20} | {'Clips':<6}")

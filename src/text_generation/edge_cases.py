@@ -15,13 +15,11 @@ import string
 from functools import lru_cache
 from typing import Any
 
-from ..codebook.disfluencies import FILLERS, REPAIRS
-from ..codebook.domains import DOMAIN_CODEBOOK
-from ..gazetteers.cities import CITIES
-from ..gazetteers.names import PERSONAL_NAMES
-from ..gazetteers.temporal import get_random_hindi_date, get_random_hindi_time, DAYS_OF_WEEK
-from ..numbers.generator import get_random_hindi_number
+from .dates import DAYS_OF_WEEK, get_random_hindi_date, get_random_hindi_time
+from .domains import DOMAIN_CODEBOOK
+from .numbers import get_random_hindi_number
 from .templates import TEMPLATE_POOLS, DISFLUENT_POOLS, LONG_TEMPLATE_POOLS, LONG_DISFLUENT_POOLS
+from .vocabulary import CITIES, FILLERS, PERSONAL_NAMES, REPAIRS
 
 
 _DOMAIN_NAMES = list(DOMAIN_CODEBOOK.keys())

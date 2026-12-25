@@ -1,12 +1,13 @@
-import sys
-import os
+"""Checks the word lists, number generator, templates, duplicate guard and key phrases of the text generator."""
 import re
-import unicodedata
+import sys
+from pathlib import Path
+
 import numpy as np
 
 sys.stdout.reconfigure(encoding="utf-8")
-sys.path.insert(0, r"C:\Users\naman\.gemini\antigravity\scratch\Mr-Meeseks\scripts")
-import generate_12domain_codebook as mod
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src import text_generation as mod
 
 print("=" * 70)
 print("COMPREHENSIVE AUDIT TEST SUITE: 12-DOMAIN CODEBOOK GENERATOR")
@@ -88,7 +89,7 @@ specs = [mod.generate_edge_case_spec() for _ in range(10000)]
 fallbacks = [s["fallback"] for s in specs]
 wcs = np.array([len(fb.split()) for fb in fallbacks])
 
-print(f"Word Count Percentiles (10,000 samples):")
+print("Word Count Percentiles (10,000 samples):")
 print(f"  Min:   {wcs.min()} words")
 print(f"  P1:    {np.percentile(wcs, 1):.1f} words")
 print(f"  P25:   {np.percentile(wcs, 25):.1f} words")
@@ -102,7 +103,7 @@ print(f"  Mean:  {wcs.mean():.1f} ± {wcs.std():.1f} words")
 fast_dur = wcs.min() / 2.8
 slow_dur = wcs.max() / 2.4
 disfluent_dur = wcs.max() / 2.2
-print(f"\nAudio Duration Analysis:")
+print("\nAudio Duration Analysis:")
 print(f"  Fastest Speaker (Min {wcs.min()} words @ 2.8 wps): {fast_dur:.2f}s (Guarantee >= 10.0s)")
 print(f"  Slowest Speaker (Max {wcs.max()} words @ 2.4 wps): {slow_dur:.2f}s (Guarantee <= 30.0s)")
 print(f"  Disfluent Rate  (Max {wcs.max()} words @ 2.2 wps): {disfluent_dur:.2f}s (Guarantee <= 30.9s)")

@@ -255,35 +255,7 @@ NUMBER_VARIANTS: dict[str, list[str]] = {
     "पौने छह बजे": ["5:45 बजे", "5:45", "पाँच बजकर पैंतालीस मिनट"],
 }
 
-_FRACTION_CANONICAL = [
-    (re.compile(r"\b1\.5\s*(?:लाख|lakh)\b", re.IGNORECASE), "डेढ़ लाख"),
-    (re.compile(r"\b2\.5\s*(?:लाख|lakh)\b", re.IGNORECASE), "ढाई लाख"),
-    (re.compile(r"\b1\.25\s*(?:लाख|lakh)\b", re.IGNORECASE), "सवा लाख"),
-    (re.compile(r"\b1\.75\s*(?:लाख|lakh)\b", re.IGNORECASE), "पौने दो लाख"),
-    (re.compile(r"\b3\.5\s*(?:लाख|lakh)\b", re.IGNORECASE), "साढ़े तीन लाख"),
-    (re.compile(r"\b4\.5\s*(?:लाख|lakh)\b", re.IGNORECASE), "साढ़े चार लाख"),
-    (re.compile(r"\b1\.5\s*(?:करोड़|crore)\b", re.IGNORECASE), "डेढ़ करोड़"),
-    (re.compile(r"\b2\.5\s*(?:करोड़|crore)\b", re.IGNORECASE), "ढाई करोड़"),
-    (re.compile(r"\b1500\b"), "पंद्रह सौ"),
-    (re.compile(r"\b2500\b"), "पच्चीस सौ"),
-    (re.compile(r"\bएक हज़ार पाँच सौ\b"), "पंद्रह सौ"),
-    (re.compile(r"\bदो हज़ार पाँच सौ\b"), "पच्चीस सौ"),
-]
-
-
-_HAS_ASCII_DIGIT = re.compile(r"[0-9]")
-_ASCII_DIGIT = _HAS_ASCII_DIGIT
-
-
-def canonicalize_fractions(text: str) -> str:
-    """Canonicalize spoken/fractional numbers to unified Devanagari expressions."""
-    # Every pattern needs an ASCII digit or the words "पाँच सौ"; skip the 12 regexes otherwise.
-    if "पाँच सौ" not in text and not _HAS_ASCII_DIGIT.search(text):
-        return text
-    t = text
-    for pat, rep in _FRACTION_CANONICAL:
-        t = pat.sub(rep, t)
-    return t
+_ASCII_DIGIT = re.compile(r"[0-9]")
 
 
 def build_transcript_cache(transcript: str) -> dict[str, Any]:
@@ -442,7 +414,6 @@ def key_hit(group: str, transcript: str, fuzzy: int | None = None, _cache: dict[
     if "all_tokens" not in c:  # cache built by an older caller
         _add_lookup_views(c)
     all_tns = c["all_tns"]
-    all_dgs = c["all_dgs"]
     all_tokens = c["all_tokens"]
 
     digit_runs = c["digit_runs"]

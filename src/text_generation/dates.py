@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import random
-from ..numbers.engine import HINDI_0_TO_99
+
+from .numbers import HINDI_0_TO_99
 
 MONTHS = [
     "जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",

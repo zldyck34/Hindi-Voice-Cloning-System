@@ -5,10 +5,10 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from meeseks.config import Config, load_config
-from meeseks.registry import get_asr, get_tts, register_asr, register_tts
-from meeseks.schema import build_record, validate_manifest, validate_record
-from meeseks.text.rules import text_issues
+from voice_cloning.config import load_config
+from voice_cloning.registry import get_asr, get_tts
+from voice_cloning.schema import build_record, validate_manifest, validate_record
+from voice_cloning.text.rules import text_issues
 
 
 def make_record(tmp_path: Path, text: str = "यह एक वाक्य है।", sr: int = 24000, subtype: str = "PCM_16", dur: float = 2.0, channels: int = 1):
@@ -106,7 +106,7 @@ def test_accented_latin_characters():
 
 
 def test_manifest_200h_ceiling(tmp_path: Path):
-    from meeseks.schema import write_jsonl
+    from voice_cloning.schema import write_jsonl
     p = tmp_path / "manifest.jsonl"
     recs = [
         {"id": f"r{i}", "duration": 3600.0, "audio": "a.wav", "speaker_id": "s", "source": {"corpus": "c", "source_file": "a", "start": 0, "end": 3600, "synthetic": False}, "sentences": [{"hi_text": "नमस्ते।"}], "hi_words": [], "translation_method": "t"}

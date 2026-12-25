@@ -1,4 +1,4 @@
-"""Pipeline orchestrator: text rules -> voice assignment -> synth -> compose -> validate -> report."""
+"""The main run: text rules -> voice assignment -> synth -> compose -> validate -> report."""
 from __future__ import annotations
 
 import json
@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import time
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -16,8 +17,9 @@ from .registry import get_asr, get_text_source, get_tts
 from .schema import read_jsonl, validate_manifest, write_jsonl
 from .synth import parse_shard, run_synthesis
 from .text.rules import text_issues
+from .text.sources.base import Sentence
 from .voices.assign import assign_voices
-from .voices.bank import load_bank
+from .voices.bank import Reference, load_bank
 
 
 def get_library_versions() -> dict[str, str]:
@@ -48,88 +50,34 @@ def run_pipeline(
     asr: Any = None,
     retry_failed: bool = False,
 ) -> dict[str, Any]:
-    """Execute complete end-to-end data pipeline."""
+    """Turn a file of sentences into a checked dataset of voice-cloned clips."""
     if cfg is None:
         cfg = load_config()
-
     if max_hours is not None:
         cfg.max_hours = float(max_hours)
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    _save_run_info(cfg, out)
 
-    # 1. Archive run environment info
-    run_info = {
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "config": asdict(cfg),
-        "versions": get_library_versions(),
-    }
-    (out / "run_info.json").write_text(json.dumps(run_info, indent=2), encoding="utf-8")
-
-    # 2. Text source loading
-    s_path = sentences_path or cfg.text_source.path
-    source_cls = get_text_source(cfg.text_source.name)
-    source_instance = source_cls(s_path, default_corpus=cfg.corpus_name)
-    all_sentences = list(source_instance.sentences())
-
-    # 3. PS text rules validation
-    valid_sentences = []
-    invalid_sentences = []
-    for s in all_sentences:
-        issues = text_issues(s.text)
-        if issues:
-            invalid_sentences.append({"id": s.id, "text": s.text, "issues": issues})
-        else:
-            valid_sentences.append(s)
-
-    if invalid_sentences:
-        write_jsonl(out / "invalid_sentences.jsonl", invalid_sentences)
-        print(f"Warning: {len(invalid_sentences)} sentences violated PS text rules (saved to invalid_sentences.jsonl).")
-        if strict:
-            raise ValueError(f"Strict mode enabled: aborting due to {len(invalid_sentences)} invalid sentences.")
-
-    if not valid_sentences:
-        raise ValueError("No valid sentences remaining to synthesize.")
-
-    # 4. Reference voice bank loading
-    b_path = bank_path or cfg.bank
-    refs = load_bank(b_path)
-
-    # 5. Dry-run voice assignment preview
+    sentences = _load_valid_sentences(cfg, sentences_path or cfg.text_source.path, out, strict)
+    refs = load_bank(bank_path or cfg.bank)
     if dry_run:
-        pairs = assign_voices(valid_sentences, refs, per_sentence=per_sentence, balance_by="speaker", seed=cfg.seed_base)
-        if limit is not None:
-            pairs = pairs[:limit]
-        print(f"\n--- Voice Assignment Preview (Dry-Run) ---")
-        print(f"Valid Sentences: {len(valid_sentences)}")
-        print(f"Bank Voices    : {len(refs)}")
-        print(f"Total Pairs    : {len(pairs)}")
-        speaker_dist: dict[str, int] = {}
-        for _, v in pairs:
-            speaker_dist[v.speaker] = speaker_dist.get(v.speaker, 0) + 1
-        print(f"Distinct Speakers in Run: {len(speaker_dist)}")
-        print(f"Clips per speaker range : min {min(speaker_dist.values())}, max {max(speaker_dist.values())}")
-        print("------------------------------------------\n")
-        return {"dry_run": True, "pairs": len(pairs), "speakers": len(speaker_dist)}
+        return _preview_voices(cfg, sentences, refs, per_sentence, limit)
 
-    # 6. Initialize models if not passed
     if synth is None:
-        tts_cls = get_tts(cfg.tts.name)
-        synth = tts_cls(model_name=cfg.tts.model, device=cfg.tts.device)
-
+        synth = get_tts(cfg.tts.name)(model_name=cfg.tts.model, device=cfg.tts.device)
     if asr is None:
-        asr_cls = get_asr(cfg.asr.name)
-        asr = asr_cls(model_name=cfg.asr.model, language=cfg.asr.language, device=cfg.asr.device)
+        asr = get_asr(cfg.asr.name)(model_name=cfg.asr.model, language=cfg.asr.language, device=cfg.asr.device)
 
-    # 7. Synthesis execution stage
-    synth_dir = out / "single_clips"
-    synth_stats = run_synthesis(
+    clips_dir = out / "single_clips"
+    stats = run_synthesis(
         cfg=cfg,
-        sentences=valid_sentences,
+        sentences=sentences,
         refs=refs,
         synth=synth,
         asr=asr,
-        out_dir=synth_dir,
+        out_dir=clips_dir,
         per_sentence=per_sentence,
         balance_by="speaker",
         limit=limit,
@@ -137,108 +85,157 @@ def run_pipeline(
         retry_failed=retry_failed,
     )
 
-    # 8. Composition & Output Dataset Stage
     dataset_dir = out / "dataset"
     dataset_dir.mkdir(parents=True, exist_ok=True)
-    manifest_path = dataset_dir / "manifest.jsonl"
-
-    single_manifest_p = synth_dir / "synth_manifest.jsonl"
-    single_records = read_jsonl(single_manifest_p)
-
-    if not no_compose and single_records:
-        # Join into 10-30 s sessions with 350 ms digital silence
-        for r in single_records:
-            r["audio_path"] = synth_dir / r["audio"]
-        composed_records = compose_sessions(
-            single_clips=single_records,
-            out_audio_dir=dataset_dir / "audio",
-            gap_ms=cfg.gap_ms,
-            min_sec=cfg.session_sec[0],
-            max_sec=cfg.session_sec[1],
-            hard_max_sec=cfg.max_clip_sec,
-            sample_rate=cfg.sample_rate,
-            # Shards compose separately; tag ids so merged shards never collide (ses-<spk>-s1of4-0001)
-            id_tag="s{}of{}".format(*parse_shard(shard)) if shard else "",
-        )
-        write_jsonl(manifest_path, composed_records)
+    clips = read_jsonl(clips_dir / "synth_manifest.jsonl")
+    if clips and not no_compose:
+        records = _join_into_sessions(cfg, clips, clips_dir, dataset_dir, shard)
     else:
-        # Keep single clips directly
-        dataset_audio = dataset_dir / "audio"
-        dataset_audio.mkdir(parents=True, exist_ok=True)
+        records = _copy_single_clips(clips, clips_dir, dataset_dir)
+    write_jsonl(dataset_dir / "manifest.jsonl", records)
 
-        final_records = []
-        for r in single_records:
-            src_audio = synth_dir / r["audio"]
-            dst_audio = dataset_audio / Path(r["audio"]).name
-            if src_audio.exists():
-                try:
-                    if dst_audio.exists():
-                        dst_audio.unlink()
-                    os.link(src_audio, dst_audio)
-                except Exception:
-                    shutil.copy2(src_audio, dst_audio)
-            r_copy = dict(r)
-            r_copy["audio"] = f"audio/{dst_audio.name}"
-            final_records.append(r_copy)
-        write_jsonl(manifest_path, final_records)
-
-    # 9. Schema & PS Rules Validation
-    val_report = validate_manifest(
-        manifest_path,
+    validation = validate_manifest(
+        dataset_dir / "manifest.jsonl",
         audio_root=dataset_dir,
         stage="synth",
         sample_rate=cfg.sample_rate,
-        min_sec=cfg.session_sec[0] if not no_compose else None,
+        min_sec=None if no_compose else cfg.session_sec[0],
         max_sec=cfg.max_clip_sec,
     )
+    return _write_report(out, stats, validation)
 
-    # 10. Write REPORT.md and report.json
-    report_data = {
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "synth_stats": synth_stats,
-        "dataset": {
-            "records": val_report["records"],
-            "hours": val_report["hours"],
-            "issues": val_report["issues"],
-        },
+
+def _utc_now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _save_run_info(cfg: Config, out: Path) -> None:
+    run_info = {
+        "timestamp": _utc_now(),
+        "config": asdict(cfg),
+        "versions": get_library_versions(),
     }
-    (out / "report.json").write_text(json.dumps(report_data, indent=2), encoding="utf-8")
+    (out / "run_info.json").write_text(json.dumps(run_info, indent=2), encoding="utf-8")
 
-    report_md = f"""# Mr. Meeseks - Pipeline Run Report
 
-- **Run Timestamp**: {report_data['timestamp']}
-- **Total Dataset Hours**: {val_report['hours']:.4f} h (PS max 200 h)
-- **Final Manifest Records**: {val_report['records']} clips
-- **Validation Issues**: {len(val_report['issues'])}
+def _load_valid_sentences(cfg: Config, path: str | Path, out: Path, strict: bool) -> list[Sentence]:
+    """Load the sentences, setting aside any that break the problem statement's text rules."""
+    source = get_text_source(cfg.text_source.name)(path, default_corpus=cfg.corpus_name)
+    valid, invalid = [], []
+    for s in source.sentences():
+        issues = text_issues(s.text)
+        if issues:
+            invalid.append({"id": s.id, "text": s.text, "issues": issues})
+        else:
+            valid.append(s)
+
+    if invalid:
+        write_jsonl(out / "invalid_sentences.jsonl", invalid)
+        print(f"Warning: {len(invalid)} sentences violated PS text rules (saved to invalid_sentences.jsonl).")
+        if strict:
+            raise ValueError(f"Strict mode enabled: aborting due to {len(invalid)} invalid sentences.")
+    if not valid:
+        raise ValueError("No valid sentences remaining to synthesize.")
+    return valid
+
+
+def _preview_voices(
+    cfg: Config, sentences: list[Sentence], refs: list[Reference], per_sentence: int, limit: int | None,
+) -> dict[str, Any]:
+    """Dry run: show how voices would be shared out, without generating anything."""
+    pairs = assign_voices(sentences, refs, per_sentence=per_sentence, balance_by="speaker", seed=cfg.seed_base)
+    if limit is not None:
+        pairs = pairs[:limit]
+    clips_per_speaker = Counter(voice.speaker for _, voice in pairs)
+    print("\n--- Voice Assignment Preview (Dry-Run) ---")
+    print(f"Valid Sentences: {len(sentences)}")
+    print(f"Bank Voices    : {len(refs)}")
+    print(f"Total Pairs    : {len(pairs)}")
+    print(f"Distinct Speakers in Run: {len(clips_per_speaker)}")
+    print(f"Clips per speaker range : min {min(clips_per_speaker.values())}, max {max(clips_per_speaker.values())}")
+    print("------------------------------------------\n")
+    return {"dry_run": True, "pairs": len(pairs), "speakers": len(clips_per_speaker)}
+
+
+def _join_into_sessions(cfg: Config, clips: list[dict], clips_dir: Path, dataset_dir: Path, shard: str | None) -> list[dict]:
+    """Join clips of the same speaker into longer recordings, with silence in between."""
+    for clip in clips:
+        clip["audio_path"] = clips_dir / clip["audio"]
+    return compose_sessions(
+        single_clips=clips,
+        out_audio_dir=dataset_dir / "audio",
+        gap_ms=cfg.gap_ms,
+        min_sec=cfg.session_sec[0],
+        max_sec=cfg.session_sec[1],
+        hard_max_sec=cfg.max_clip_sec,
+        sample_rate=cfg.sample_rate,
+        # Shards compose separately; tag ids so merged shards never collide (ses-<spk>-s1of4-0001)
+        id_tag="s{}of{}".format(*parse_shard(shard)) if shard else "",
+    )
+
+
+def _copy_single_clips(clips: list[dict], clips_dir: Path, dataset_dir: Path) -> list[dict]:
+    audio_dir = dataset_dir / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    records = []
+    for clip in clips:
+        src = clips_dir / clip["audio"]
+        dst = audio_dir / src.name
+        if src.exists():
+            try:
+                if dst.exists():
+                    dst.unlink()
+                os.link(src, dst)  # no extra disk space, but fails across drives
+            except Exception:
+                shutil.copy2(src, dst)
+        records.append({**clip, "audio": f"audio/{dst.name}"})
+    return records
+
+
+def _write_report(out: Path, stats: dict[str, Any], validation: dict[str, Any]) -> dict[str, Any]:
+    """Save report.json and REPORT.md, and return the report."""
+    report = {
+        "timestamp": _utc_now(),
+        "synth_stats": stats,
+        "dataset": {key: validation[key] for key in ("records", "hours", "issues")},
+    }
+    (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    (out / "REPORT.md").write_text(_report_markdown(report), encoding="utf-8")
+    print(f"\nPipeline finished: {validation['records']} clips, {validation['hours']:.3f} hours.")
+    print(f"Report written to {out / 'REPORT.md'}")
+    return report
+
+
+def _report_markdown(report: dict[str, Any]) -> str:
+    stats, dataset = report["synth_stats"], report["dataset"]
+    issues = dataset["issues"]
+    reasons = "".join(f"| {reason} | {count} |\n" for reason, count in stats["rejection_reasons"].items())
+    compliance = f"FAILED ({len(issues)} issues, listed below)" if issues else "Verified"
+    text = f"""# Pipeline Run Report
+
+- **Run Timestamp**: {report['timestamp']}
+- **Total Dataset Hours**: {dataset['hours']:.4f} h (PS max 200 h)
+- **Final Manifest Records**: {dataset['records']} clips
+- **Validation Issues**: {len(issues)}
 
 ## Synthesis Quality & Efficiency
-- **Pairs Attempted**: {synth_stats['pairs']}
-- **Clips Kept**: {synth_stats['kept']}
-- **Clips Failed**: {synth_stats['failed']}
-- **Pairs Skipped (Resumed)**: {synth_stats['skipped']}
-- **Pairs Skipped (Failed Earlier, use --retry-failed)**: {synth_stats.get('skipped_failed', 0)}
-- **Total Attempts**: {synth_stats['attempts']}
-- **Attempts per Kept Clip**: {synth_stats['attempts_per_kept']}
-- **First-Try Pass Rate**: {round((synth_stats.get('first_try_rate') or 0.0) * 100, 1)}%
+- **Pairs Attempted**: {stats['pairs']}
+- **Clips Kept**: {stats['kept']}
+- **Clips Failed**: {stats['failed']}
+- **Pairs Skipped (Resumed)**: {stats['skipped']}
+- **Pairs Skipped (Failed Earlier, use --retry-failed)**: {stats['skipped_failed']}
+- **Total Attempts**: {stats['attempts']}
+- **Attempts per Kept Clip**: {stats['attempts_per_kept']}
+- **First-Try Pass Rate**: {round((stats['first_try_rate'] or 0.0) * 100, 1)}%
 
 ## Filter Rejection Reasons
 | Reason | Count |
 |---|---|
-"""
-    for reason, cnt in synth_stats.get("rejection_reasons", {}).items():
-        report_md += f"| {reason} | {cnt} |\n"
-
-    report_md += f"""
+{reasons}
 ## Schema & Audio Compliance
-- **Mono 16-bit 24 kHz WAV, duration <= 60s, sentence-final punctuation & script rules**: {"Verified" if not val_report["issues"] else f"FAILED ({len(val_report['issues'])} issues, listed below)"}
-- **Issues Found**: {len(val_report['issues'])}
+- **Mono 16-bit 24 kHz WAV, duration <= 60s, sentence-final punctuation & script rules**: {compliance}
+- **Issues Found**: {len(issues)}
 """
-    if val_report["issues"]:
-        report_md += "\n### Issues List:\n"
-        for iss in val_report["issues"][:20]:
-            report_md += f"- {iss}\n"
-
-    (out / "REPORT.md").write_text(report_md, encoding="utf-8")
-    print(f"\nPipeline finished: {val_report['records']} clips, {val_report['hours']:.3f} hours.")
-    print(f"Report written to {out / 'REPORT.md'}")
-    return report_data
+    if issues:
+        text += "\n### Issues List:\n" + "".join(f"- {issue}\n" for issue in issues[:20])
+    return text

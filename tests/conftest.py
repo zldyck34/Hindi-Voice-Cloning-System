@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from meeseks.voices.bank import Reference
-from meeseks.text.sources.base import Sentence
+from voice_cloning.voices.bank import Reference
+from voice_cloning.text.sources.base import Sentence
 
 
 class FakeSynth:

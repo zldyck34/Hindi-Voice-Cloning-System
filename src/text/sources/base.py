@@ -5,22 +5,6 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Iterator
 
-VALID_CATEGORIES = (
-    "organisation",
-    "place",
-    "amount",
-    "digits",
-    "datetime",
-    "product",
-    "person",
-    "negation",
-    "condition",
-    "correction",
-    "codemix",
-    "long",
-    "plain",
-)
-
 
 @dataclass
 class Sentence:

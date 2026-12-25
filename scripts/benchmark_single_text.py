@@ -1,8 +1,7 @@
-"""Benchmark a single text through the Mr-Meeseks voice cloning pipeline."""
+"""Benchmark a single text through the voice cloning pipeline."""
 import time
 import sys
 from pathlib import Path
-import numpy as np
 
 if sys.platform == "win32":
     try:
@@ -13,20 +12,18 @@ if sys.platform == "win32":
 import torch
 import soundfile as sf
 
-from meeseks.config import load_config
-from meeseks.text.rules import text_issues
-from meeseks.text.normalize import normalize_whisper_to_devanagari
-from meeseks.text.match import check_clip
-from meeseks.quality.keep_rule import decide
-from meeseks.audio.checks import trim_silence_and_tails, is_silent_or_invalid_len, check_speaking_rate
-from meeseks.audio.convert import write_wav16, read_audio
-from meeseks.voices.bank import load_bank, Reference
-from meeseks.tts.omnivoice import OmniVoiceSynthesizer
-from meeseks.asr.whisper import WhisperASR
+from voice_cloning.text.rules import text_issues
+from voice_cloning.text.match import check_clip
+from voice_cloning.quality.keep_rule import decide
+from voice_cloning.audio.checks import trim_silence_and_tails, is_silent_or_invalid_len, check_speaking_rate
+from voice_cloning.audio.convert import write_wav16
+from voice_cloning.voices.bank import load_bank
+from voice_cloning.tts.omnivoice import OmniVoiceSynthesizer
+from voice_cloning.asr.whisper import WhisperASR
 
 def main():
     print("=" * 70)
-    print("MR-MEESEKS: BENCHMARKING SINGLE TEXT THROUGH VOICE CLONING PIPELINE")
+    print("BENCHMARKING SINGLE TEXT THROUGH VOICE CLONING PIPELINE")
     print("=" * 70)
 
     # 1. Input text and reference voice
@@ -45,7 +42,7 @@ def main():
     # 2. Reference Voice
     refs = load_bank("data/bank/bank.csv")
     ref_voice = refs[0]
-    print(f"\n[2] Reference Voice Selected:")
+    print("\n[2] Reference Voice Selected:")
     print(f"    ID: {ref_voice.id}")
     print(f"    Speaker: {ref_voice.speaker} ({ref_voice.gender}, {ref_voice.native_language})")
     print(f"    Reference Audio: {ref_voice.file} ({ref_voice.duration:.2f}s)")
@@ -64,13 +61,13 @@ def main():
     # 4. Voice Clone Prompt Pre-caching
     print("\n[5] Stage 3A: Voice Clone Prompt Extraction & Caching...")
     t0 = time.perf_counter()
-    prompt = tts.get_voice_clone_prompt(ref_voice.file, ref_voice.text)
+    tts.get_voice_clone_prompt(ref_voice.file, ref_voice.text)
     prompt_extract_time = time.perf_counter() - t0
     print(f"    Voice clone prompt extracted and cached in {prompt_extract_time:.3f}s")
 
     # Subsequent fetch (from cache)
     t0 = time.perf_counter()
-    prompt_cached = tts.get_voice_clone_prompt(ref_voice.file, ref_voice.text)
+    tts.get_voice_clone_prompt(ref_voice.file, ref_voice.text)
     cached_fetch_time = time.perf_counter() - t0
     print(f"    Cached prompt fetch latency: {cached_fetch_time*1000:.3f} ms (Speedup: {prompt_extract_time / max(cached_fetch_time, 1e-6):.1f}x)")
 

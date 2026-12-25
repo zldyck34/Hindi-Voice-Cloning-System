@@ -9,9 +9,9 @@ import math
 import numpy as np
 import pytest
 
-from meeseks.quality.keep_rule import decide
-from meeseks.text.match import check_clip, key_hit, wer_cer
-from meeseks.text.normalize import norm, normalize_whisper_to_devanagari
+from voice_cloning.quality.keep_rule import decide
+from voice_cloning.text.match import check_clip, key_hit, wer_cer
+from voice_cloning.text.normalize import norm, normalize_whisper_to_devanagari
 
 
 # --- wrong numbers must never be accepted -------------------------------------------------
@@ -112,7 +112,7 @@ def test_perfect_transcripts_always_pass():
     """A transcript identical to the sentence must find every key with zero CER (no false rejects)."""
     import random
     import threading
-    from meeseks.text_generation.engine.runner import generate_single_sample
+    from voice_cloning.text_generation.corpus import generate_single_sample
 
     random.seed(11)
     for i in range(1500):

@@ -1,5 +1,5 @@
 # Engineering Case Study: 82-Hour Verbatim Conversational Hindi Corpus Generation
-**Project:** Mr. Meeseks — Speech-to-Speech Translation Pipeline (Part A)  
+**Project:** Hindi Voice Cloning System — Speech-to-Speech Translation Pipeline (Part A)  
 **Competition:** Inter IIT Tech Meet 15.0 (Sarvam AI Problem Statement)  
 **Standard:** IndicVoices Level 1 Conversational Hindi Standards  
 
@@ -218,30 +218,21 @@ Culture / Religion / Sports                  223  (2.4%)  █
 All modifications are committed, tested, and tracked on GitHub branch `main`:
 
 ```
-Mr-Meeseks/
+hindi-voice-cloning-system/
 ├── data/
 │   └── sentences.jsonl                  # 9,250 audited records (~82.16h speech yield)
 ├── src/
-│   └── text_generation/                 # Modular text generation package
-│       ├── audit/
-│       │   ├── guard.py                 # Dual-tier bounds & regex word boundary audits
-│       │   └── dedup.py                 # Unicode NFKC + SHA-256 deduplication
-│       ├── codebook/
-│       │   ├── domains.py               # 12 domains, clusters, orgs, products, verbs
-│       │   └── disfluencies.py          # Fillers, repair markers, and cues
-│       ├── engine/
-│       │   └── runner.py                # Deterministic 60/40 tier interleaving & verbatim keys
-│       ├── gazetteers/
-│       │   ├── cities.py                # 50 Pan-Indian cities
-│       │   ├── names.py                 # 120 regional names
-│       │   └── temporal.py              # Dates, times, days, months
-│       ├── numbers/
-│       │   ├── engine.py                # Hindi number-to-words spelling logic
-│       │   └── generator.py             # 7-tier calibrated currency & entity generator
-│       ├── specs/
-│       │   ├── archetypes.py            # Spec builder with tier-aware entity allocation
-│       │   └── templates.py             # 182 templates (108 standard + 74 multi-clause long)
-│       └── cli.py                       # CLI interface (`meeseks-text`)
+│   └── text_generation/                 # Text generation package
+│       ├── audit.py                     # Dual-tier bounds, regex audits, NFKC + SHA-256 deduplication
+│       ├── domains.py                   # 12 domains, clusters, orgs, products
+│       ├── vocabulary.py                # 120 names, 50 cities, fillers, repair cues
+│       ├── corpus.py                    # Deterministic 60/40 tier interleaving & verbatim keys
+│       ├── dates.py                     # Dates, times, days, months
+│       ├── numbers.py                   # Hindi number words, 7-tier calibrated currency & codes
+│       ├── edge_cases.py                # Spec builder with tier-aware entity allocation
+│       ├── templates.py                 # 182 templates (108 standard + 74 multi-clause long)
+│       ├── prompts.py                   # LLM prompt builder
+│       └── cli.py                       # CLI interface (`voice-cloning-text`)
 ├── scripts/
 │   └── audit_semantic_coherence.py      # Comprehensive 4-track corpus validation suite
 └── tests/

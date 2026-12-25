@@ -20,18 +20,6 @@ class SentenceSegment:
     en_alt: list[str] = field(default_factory=list)
 
 
-@dataclass
-class ComposedSession:
-    id: str
-    speaker_id: str
-    audio_path: str
-    duration: float
-    sentences: list[SentenceSegment]
-    source: dict[str, Any]
-    pipeline: dict[str, Any]
-    raw_audio: np.ndarray | None = None
-
-
 def _clip_samples(clip: dict[str, Any], sample_rate: int) -> int:
     """Real length of a clip in samples (what ends up in the WAV), not its rounded duration field."""
     if "y" in clip:

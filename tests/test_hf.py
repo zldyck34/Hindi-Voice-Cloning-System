@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from meeseks.hf import prepare_hf_dataset, upload_to_hf_hub
-from meeseks.schema import read_jsonl, validate_record, write_jsonl
+from voice_cloning.hf import prepare_hf_dataset, upload_to_hf_hub
+from voice_cloning.schema import read_jsonl, validate_record, write_jsonl
 
 
 def make_dummy_source(tmp_path: Path, count: int = 5) -> tuple[Path, Path]:

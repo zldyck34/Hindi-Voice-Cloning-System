@@ -1,4 +1,4 @@
-"""CLI entrypoint for 12-domain synthetic text generation."""
+"""The voice-cloning-text command: generates sentences, asking for an API key if none is set."""
 from __future__ import annotations
 
 import argparse
@@ -6,13 +6,13 @@ import getpass
 import os
 import sys
 
-from .engine.runner import generate_corpus
+from .corpus import generate_corpus
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="meeseks-text",
-        description="Mr. Meeseks - 12-Domain Synthetic Hindi Text Generator (IndicVoices Level 1)",
+        prog="voice-cloning-text",
+        description="12-Domain Synthetic Hindi Text Generator (IndicVoices Level 1)",
     )
     parser.add_argument("--samples", type=int, default=10800, help="Number of samples to generate (default: 10,800 ~ 80+ hours with 60/40 dual duration split)")
     parser.add_argument("--workers", type=int, default=8, help="Number of concurrent generation threads")

@@ -2,12 +2,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-import pytest
 
-from meeseks.registry import get_text_source, register_text_source
-from meeseks.text.match import check_clip, entity_score, key_hit, paired_bootstrap, wer_cer
-from meeseks.text.normalize import (
-    DIGW,
+from voice_cloning.registry import get_text_source
+from voice_cloning.text.match import check_clip, entity_score, key_hit
+from voice_cloning.text.normalize import (
     chunk_digit_words,
     collapse_digits,
     digits_only,
@@ -16,10 +14,9 @@ from meeseks.text.normalize import (
     nosp,
     number_to_hindi,
 )
-from meeseks.text.rules import is_valid_text, text_issues
-from meeseks.text.sources.base import Sentence, TextSource
-from meeseks.text.sources.file import FileTextSource
-from meeseks.quality.keep_rule import decide
+from voice_cloning.text.rules import is_valid_text, text_issues
+from voice_cloning.text.sources.file import FileTextSource
+from voice_cloning.quality.keep_rule import decide
 
 
 def test_spelling_variants_match_exactly_after_normalisation():
