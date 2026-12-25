@@ -25,7 +25,7 @@ It has two pipelines:
 ## Repository Layout
 
 ```text
-hindi-voice-cloning-system/
+Hindi-Voice-Cloning-System/
 ├── src/
 │   ├── cli.py                    # Unified CLI (`uv run voice-cloning <command>`)
 │   ├── config.py                 # Loads config.yaml into typed Config dataclass
@@ -310,8 +310,8 @@ hindi-voice-cloning-system/
 
 ```bash
 # Clone and sync environment with uv
-git clone https://github.com/zldyck34/hindi-voice-cloning-system.git
-cd hindi-voice-cloning-system
+git clone https://github.com/zldyck34/Hindi-Voice-Cloning-System.git
+cd Hindi-Voice-Cloning-System
 uv sync
 ```
 

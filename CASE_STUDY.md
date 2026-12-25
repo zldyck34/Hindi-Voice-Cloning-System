@@ -218,7 +218,7 @@ Culture / Religion / Sports                  223  (2.4%)  █
 All modifications are committed, tested, and tracked on GitHub branch `main`:
 
 ```
-hindi-voice-cloning-system/
+Hindi-Voice-Cloning-System/
 ├── data/
 │   └── sentences.jsonl                  # 9,250 audited records (~82.16h speech yield)
 ├── src/
